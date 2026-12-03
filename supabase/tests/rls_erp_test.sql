@@ -248,8 +248,8 @@ select tst.succeeds($$update public.lms_submissions set grade = 'B', feedback = 
 select tst.login('00000000-0000-0000-0000-000000000004'); -- accountant
 insert into public.fee_structures (fee_category_id, class_number, amount)
 select id, 3, 2500 from public.fee_categories where code = 'TUITION';
-insert into public.student_fee_concessions (student_id, kind, value, reason)
-values ('00000000-0000-0000-0000-000000000009', 'percent', 50, 'Orphan scholarship');
+insert into public.student_fee_concessions (student_id, kind, value, reason, valid_from)
+values ('00000000-0000-0000-0000-000000000009', 'percent', 50, 'Orphan scholarship', '2026-11-01');
 
 select tst.login('00000000-0000-0000-0000-000000000003'); -- treasurer
 select tst.ok((select (public.generate_monthly_invoices('2026-11') ->> 'generated')::int >= 2), 'treasurer generates monthly invoices');
@@ -338,9 +338,9 @@ select tst.ok((select (public.income_statement('2000-01-01', '2100-01-01') ->> '
 -- 8. Payroll & HR
 -- ---------------------------------------------------------------------------
 select tst.login('00000000-0000-0000-0000-000000000005'); -- HR
-select tst.succeeds($$insert into public.staff_salary_profiles (profile_id, basic_salary, components) values
-  ('00000000-0000-0000-0000-000000000006', 40000, '[{"code":"TRAVEL","amount":3000},{"code":"WELFARE","amount":500}]'),
-  ('00000000-0000-0000-0000-000000000002', 60000, '[]')$$, 'HR creates salary profiles');
+select tst.succeeds($$insert into public.staff_salary_profiles (profile_id, basic_salary, components, effective_from) values
+  ('00000000-0000-0000-0000-000000000006', 40000, '[{"code":"TRAVEL","amount":3000},{"code":"WELFARE","amount":500}]', '2026-11-01'),
+  ('00000000-0000-0000-0000-000000000002', 60000, '[]', '2026-11-01')$$, 'HR creates salary profiles');
 select tst.login('00000000-0000-0000-0000-000000000004');
 select tst.succeeds($$select public.issue_staff_advance('00000000-0000-0000-0000-000000000006', 6000, 2000, 'Medical', '1000')$$, 'accountant issues advance');
 select tst.login('00000000-0000-0000-0000-000000000006');
