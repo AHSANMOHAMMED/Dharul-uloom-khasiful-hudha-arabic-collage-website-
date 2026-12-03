@@ -343,6 +343,8 @@ select tst.succeeds($$insert into public.staff_salary_profiles (profile_id, basi
   ('00000000-0000-0000-0000-000000000002', 60000, '[]', '2026-11-01')$$, 'HR creates salary profiles');
 select tst.login('00000000-0000-0000-0000-000000000004');
 select tst.succeeds($$select public.issue_staff_advance('00000000-0000-0000-0000-000000000006', 6000, 2000, 'Medical', '1000')$$, 'accountant issues advance');
+select tst.logout();
+update public.staff_advances set issued_on = '2026-11-05' where profile_id = '00000000-0000-0000-0000-000000000006';
 select tst.login('00000000-0000-0000-0000-000000000006');
 select tst.succeeds($$insert into public.staff_leave_requests (leave_type_id, start_date, end_date, days, reason)
   values ((select id from public.staff_leave_types where code = 'NOPAY'), '2026-11-10', '2026-11-11', 2, 'Personal')$$, 'tutor requests no-pay leave');
