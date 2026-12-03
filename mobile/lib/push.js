@@ -40,8 +40,8 @@ export async function registerForPush() {
         importance: Notifications.AndroidImportance.HIGH,
       });
     }
-    let { status } = await Notifications.getPermissionsAsync();
-    if (status !== 'granted') {
+    let { status, canAskAgain } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted' && canAskAgain !== false) {
       ({ status } = await Notifications.requestPermissionsAsync());
     }
     if (status !== 'granted') return null;
