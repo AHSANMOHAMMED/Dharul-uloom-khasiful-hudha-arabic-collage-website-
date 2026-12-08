@@ -17,6 +17,17 @@ function Terms({ year, canEdit }) {
   );
   const save = async (e) => {
     e.preventDefault();
+    if (form.end_date < form.start_date) {
+      window.alert(t('Term end date cannot be before start date.', 'لا يمكن أن يكون تاريخ انتهاء الفصل قبل بدايته.'));
+      return;
+    }
+    if ((year.start_date && form.start_date < year.start_date) || (year.end_date && form.end_date > year.end_date)) {
+      window.alert(t(
+        `Term dates must be within ${year.name} (${year.start_date} – ${year.end_date}).`,
+        `يجب أن تكون تواريخ الفصل ضمن العام الدراسي ${year.name}.`,
+      ));
+      return;
+    }
     const row = { name: form.name.trim(), sequence: Number(form.sequence) || 1, start_date: form.start_date, end_date: form.end_date };
     const res = await run(
       () => (editId ? updateRow('terms', editId, row) : insertRow('terms', { ...row, academic_year_id: year.id })),

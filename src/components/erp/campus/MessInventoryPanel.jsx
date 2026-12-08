@@ -95,6 +95,7 @@ export default function MessInventoryPanel() {
         unit: itemModal.unit || 'kg',
         current_stock: Number(itemModal.current_stock || 0),
         min_stock_level: Number(itemModal.min_stock_level || 0),
+        max_stock_level: itemModal.max_stock_level !== '' && itemModal.max_stock_level != null ? Number(itemModal.max_stock_level) : null,
         unit_cost: Number(itemModal.unit_cost || 0),
         storage_location: itemModal.storage_location?.trim() || null,
         assigned_manager_id: itemModal.assigned_manager_id || null,
@@ -266,6 +267,7 @@ export default function MessInventoryPanel() {
     { id: 'purchase', label: t('Purchase & Expense', 'الشراء والمصروفات') },
     { id: 'issue', label: t('Issue to Kitchen', 'الصرف للمطبخ') },
     { id: 'meals', label: t('Daily Meals (B/L/D)', 'الوجبات اليومية') },
+    { id: 'reorder', label: `${t('Reorder Rules', 'قواعد إعادة الطلب')}${lowStockItems.length ? ` (${lowStockItems.length})` : ''}` },
     { id: 'ledger', label: t('Movement Ledger', 'سجل الحركة') },
   ];
 
@@ -597,6 +599,49 @@ export default function MessInventoryPanel() {
                 </div>
               )}
 
+              {tab === 'reorder' && (
+                <Card title={t('Stock Reorder Suggestions (Orderpoints)', 'اقتراحات إعادة طلب المخزون')}>
+                  <Table
+                    rows={lowStockItems.map((i) => {
+                      const targetMax = Math.max(Number(i.max_stock_level || 0), Number(i.min_stock_level || 0) * 2);
+                      const reorderQty = Math.max(0, Math.round((targetMax - Number(i.current_stock || 0)) * 100) / 100);
+                      return { ...i, targetMax, reorderQty, estCost: reorderQty * Number(i.unit_cost || 0) };
+                    })}
+                    empty={t('All store items are above minimum stock levels.', 'جميع الأصناف فوق الحد الأدنى للمخزون.')}
+                    columns={[
+                      { key: 'name', label: t('Item', 'الصنف') },
+                      { key: 'current_stock', label: t('On Hand', 'المتوفر'), render: (r) => <span className="text-red-400 font-semibold">{r.current_stock} {r.unit}</span> },
+                      { key: 'min_stock_level', label: t('Min Level', 'الحد الأدنى'), render: (r) => `${r.min_stock_level} ${r.unit}` },
+                      { key: 'targetMax', label: t('Target Max', 'الحد الأقصى المستهدف'), render: (r) => `${r.targetMax} ${r.unit}` },
+                      { key: 'reorderQty', label: t('Reorder Qty', 'كمية الطلب'), render: (r) => <Badge tone="amber">{r.reorderQty} {r.unit}</Badge> },
+                      { key: 'estCost', label: t('Est. Cost', 'التكلفة التقديرية'), className: 'text-end', render: (r) => formatMoney(r.estCost) },
+                      {
+                        key: 'act',
+                        label: '',
+                        render: (r) => (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setPurchaseForm((f) => ({
+                                ...f,
+                                item_id: r.id,
+                                quantity: String(r.reorderQty || 1),
+                                unit: r.unit || 'kg',
+                                unit_cost: String(r.unit_cost || ''),
+                                total_cost: r.estCost ? r.estCost.toFixed(2) : '',
+                              }));
+                              setTab('purchase');
+                            }}
+                          >
+                            {t('Restock', 'تزويد')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                </Card>
+              )}
+
               {tab === 'ledger' && (
                 <Card title={t('Store Purchases & Kitchen Issue History', 'سجل المشتريات والصرف للمطبخ')}>
                   <Table
@@ -648,6 +693,9 @@ export default function MessInventoryPanel() {
               </Field>
               <Field label={t('Low Stock Alert Threshold', 'حد تنبيه النقص')}>
                 <Input type="number" step="0.001" min="0" value={itemModal.min_stock_level ?? 5} onChange={(e) => setItemModal({ ...itemModal, min_stock_level: e.target.value })} />
+              </Field>
+              <Field label={t('Target Max Stock (Reorder)', 'الحد الأقصى المستهدف')}>
+                <Input type="number" step="0.001" min="0" value={itemModal.max_stock_level ?? ''} onChange={(e) => setItemModal({ ...itemModal, max_stock_level: e.target.value })} placeholder={t('Optional', 'اختياري')} />
               </Field>
               <Field label={t('Unit Cost', 'سعر الوحدة')}>
                 <Input type="number" step="0.01" min="0" value={itemModal.unit_cost ?? 0} onChange={(e) => setItemModal({ ...itemModal, unit_cost: e.target.value })} />

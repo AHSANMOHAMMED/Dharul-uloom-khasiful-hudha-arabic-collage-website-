@@ -21,8 +21,12 @@ router.get('/books', async (req, res) => {
       query.language = language;
     }
 
-    if (classNumber) {
-      query.assignedToClasses = parseInt(classNumber);
+    if (classNumber !== undefined) {
+      const parsedClass = Number.parseInt(classNumber, 10);
+      if (Number.isNaN(parsedClass)) {
+        return res.status(400).json({ error: 'Invalid classNumber' });
+      }
+      query.assignedToClasses = parsedClass;
     }
 
     if (search) {

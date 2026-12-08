@@ -91,7 +91,7 @@ export default function StudentsPanel() {
   const canApprove = auth.isAdmin || auth.isPrincipal || auth.isVP;
   const tabs = [
     { id: 'directory', label: t('Directory', 'الدليل') },
-    (canApprove || auth.isAcademicAdmin) && { id: 'approvals', label: t('Approvals', 'الاعتمادات') },
+    canApprove && { id: 'approvals', label: t('Approvals', 'الاعتمادات') },
     auth.isAdmissionsStaff && { id: 'index', label: t('Index numbers', 'أرقام القيد') },
     (auth.isAcademicAdmin || auth.isAdmissionsStaff) && { id: 'enrol', label: t('Enrolment & promotion', 'التسجيل والترفيع') },
     auth.isAdmissionsStaff && { id: 'links', label: t('Parent links', 'ربط أولياء الأمور') },

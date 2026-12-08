@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabaseClient';
-import { generateInvoicesInBatches } from '../lib/erp/rpc';
+import { currentMonth, generateInvoicesInBatches } from '../lib/erp/rpc';
 import { adminStats, listAdmissionsByStatus, updateAdmissionStatus } from '../lib/admissionsApi';
 
 import { ToastContainer, toast } from 'react-toastify';
@@ -388,8 +388,9 @@ const AdminDashboard = () => {
     try {
       // Generates this month's invoices (fee structures, hostel, concessions) and
       // notifies students + linked parents — idempotent, safe to press twice.
-      const monthString = new Date().toISOString().substring(0, 7);
+      const monthString = currentMonth();
       const result = await generateInvoicesInBatches({ month: monthString });
+      if (result?.generated > 0) void flushOutbound(20);
       if (result?.message) toast.info(result.message);
       toast.success(tx('تم إرسال تذكيرات الرسوم الشهرية بنجاح!', 'Monthly fee reminders dispatched successfully!'));
     } catch (err) {

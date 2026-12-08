@@ -7,6 +7,15 @@ import nodemailer from 'nodemailer';
 
 const router = express.Router();
 
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const parsePagination = (query) => {
+  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 10));
+  return { page, limit, skip: (page - 1) * limit };
+};
+
 // All admin routes require authentication and admin role
 router.use(verifyToken);
 router.use(isAdmin);
@@ -20,8 +29,8 @@ const createTransporter = () => {
   
   return nodemailer.createTransport({
     host: process.env.EMAIL_HOST,
-    port: process.env.EMAIL_PORT,
-    secure: false,
+    port: parseInt(process.env.EMAIL_PORT || '587', 10),
+    secure: process.env.EMAIL_SECURE === 'true',
     connectionTimeout: 2000,
     greetingTimeout: 2000,
     socketTimeout: 3000,
@@ -37,11 +46,11 @@ const createTransporter = () => {
 // Get all news (with pagination)
 router.get('/news', async (req, res) => {
   try {
-    const { page = 1, limit = 10 } = req.query;
+    const { page, limit, skip } = parsePagination(req.query);
     const news = await News.find()
       .sort({ date: -1 })
-      .limit(parseInt(limit))
-      .skip((parseInt(page) - 1) * parseInt(limit));
+      .limit(limit)
+      .skip(skip);
     
     const total = await News.countDocuments();
     
@@ -50,8 +59,8 @@ router.get('/news', async (req, res) => {
       data: news,
       pagination: {
         total,
-        page: parseInt(page),
-        pages: Math.ceil(total / parseInt(limit))
+        page,
+        pages: Math.ceil(total / limit)
       }
     });
   } catch (error) {
@@ -104,11 +113,11 @@ router.delete('/news/:id', async (req, res) => {
 // Get all faculty (with pagination)
 router.get('/faculty', async (req, res) => {
   try {
-    const { page = 1, limit = 10 } = req.query;
+    const { page, limit, skip } = parsePagination(req.query);
     const faculty = await Faculty.find()
       .sort({ order: 1 })
-      .limit(parseInt(limit))
-      .skip((parseInt(page) - 1) * parseInt(limit));
+      .limit(limit)
+      .skip(skip);
     
     const total = await Faculty.countDocuments();
     
@@ -117,8 +126,8 @@ router.get('/faculty', async (req, res) => {
       data: faculty,
       pagination: {
         total,
-        page: parseInt(page),
-        pages: Math.ceil(total / parseInt(limit))
+        page,
+        pages: Math.ceil(total / limit)
       }
     });
   } catch (error) {
@@ -171,15 +180,16 @@ router.delete('/faculty/:id', async (req, res) => {
 // Get all admissions (with filtering and pagination)
 router.get('/admissions', async (req, res) => {
   try {
-    const { status, page = 1, limit = 10 } = req.query;
+    const { status } = req.query;
+    const { page, limit, skip } = parsePagination(req.query);
     const query = status ? { status } : {};
     
     const admissions = await Admission.find(query)
       .populate('submittedBy', 'username email')
       .populate('reviewedBy', 'username email')
       .sort({ createdAt: -1 })
-      .limit(parseInt(limit))
-      .skip((parseInt(page) - 1) * parseInt(limit));
+      .limit(limit)
+      .skip(skip);
     
     const total = await Admission.countDocuments(query);
     
@@ -188,8 +198,8 @@ router.get('/admissions', async (req, res) => {
       data: admissions,
       pagination: {
         total,
-        page: parseInt(page),
-        pages: Math.ceil(total / parseInt(limit))
+        page,
+        pages: Math.ceil(total / limit)
       }
     });
   } catch (error) {
@@ -250,9 +260,9 @@ router.put('/admissions/:id', async (req, res) => {
           subject: `Admission Application ${statusText} - Dharul Uloom Kashiful Hudha`,
           html: `
             <h2>Admission Application Update</h2>
-            <p>Dear ${admission.parentName},</p>
-            <p>Your admission application for ${admission.studentName} has been ${status}.</p>
-            ${notes ? `<p><strong>Notes:</strong> ${notes}</p>` : ''}
+            <p>Dear ${escapeHtml(admission.parentName)},</p>
+            <p>Your admission application for ${escapeHtml(admission.studentName)} has been ${escapeHtml(status)}.</p>
+            ${notes ? `<p><strong>Notes:</strong> ${escapeHtml(notes)}</p>` : ''}
             <p>For any questions, please contact us at 032-5612355 or 070-5668463.</p>
             <br>
             <p>Best regards,<br>Dharul Uloom Kashiful Hudha Arabic College</p>

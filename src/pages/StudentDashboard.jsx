@@ -83,11 +83,10 @@ export default function StudentDashboard() {
         .from('student_fees')
         .select('*')
         .eq('student_id', user.id)
-        // online payment targets the OLDEST open month (arrears first), as the counter does;
-        // newest-first over the last 3 months paid the latest month and hid older arrears.
+        // online payment targets the OLDEST open month (arrears first), as the counter does.
         .in('status', ['unpaid', 'partial'])
-        .order('month', { ascending: true })
-        .limit(3);
+        .is('cancelled_at', null)
+        .order('month', { ascending: true });
       const unpaid = (feesData || []).find(
         (f) => {
           if (f.cancelled_at || f.status === 'cancelled') return false;
@@ -426,6 +425,12 @@ export default function StudentDashboard() {
               <ReceiptsArrears studentId={user?.id} />
               {payableFee && (
                 <div className="rounded-[14px] bg-paper-white border border-sand-border p-6 shadow-manuscript">
+                  <p className="text-xs text-ink-text-muted mb-1">
+                    {tx('الفاتورة الشهرية التالية للسداد', 'Next monthly invoice due')}:{' '}
+                    <span className="font-mono font-semibold text-ink-green-900">{payableFee.month}</span>
+                    {payableFee.invoice_no ? ` · ${payableFee.invoice_no}` : ''}
+                    {payableFee.due_date ? ` · ${tx('الاستحقاق', 'Due')}: ${payableFee.due_date}` : ''}
+                  </p>
                   <PayFeeButton fee={payableFee} />
                 </div>
               )}

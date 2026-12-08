@@ -58,7 +58,7 @@ export const AuthProvider = ({ children }) => {
       .maybeSingle();
     profile = data;
     let activeDutyCodes = [];
-    if (profile?.is_approved && (profile?.account_type === 'tutor' || profile?.account_type === 'staff')) {
+    if (profile?.is_approved && (profile?.account_type === 'tutor' || profile?.account_type === 'staff' || profile?.role === 'admin' || profile?.role === 'super_admin')) {
       const { data: dutyRows } = await supabase
         .from('duty_assignments')
         .select('duty:duty_roles(code)')
@@ -251,9 +251,9 @@ export const AuthProvider = ({ children }) => {
   // authorization is enforced by RLS / RPC checks in the database.
   const isSuperAdmin = user?.role === 'super_admin';
   const isAdmin = user?.role === 'admin' || isSuperAdmin;
-  const isEmployeeType = user?.accountType === 'tutor' || user?.accountType === 'staff';
+  const isEmployeeType = user?.accountType === 'tutor' || user?.accountType === 'staff' || isAdmin;
   const hasRole = (...roles) =>
-    Boolean(user && user.isApproved && isEmployeeType && roles.some((r) => user.staffRoles?.includes(r)));
+    Boolean(user && (user.isApproved || isAdmin) && isEmployeeType && roles.some((r) => user.staffRoles?.includes(r)));
   const isTreasurer = hasRole('treasurer');
   const isAccountant = isAdmin || hasRole('accountant');
   const isFinanceStaff = isAdmin || hasRole('treasurer', 'accountant');

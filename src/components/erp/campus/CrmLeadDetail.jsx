@@ -198,6 +198,15 @@ function Enroll({ lead, onEnrolled }) {
   );
 }
 
+const LOST_REASONS = [
+  ['Fee / affordability', 'الرسوم / التكلفة'],
+  ['Distance / relocation', 'البعد / الانتقال'],
+  ['Joined another institution', 'التحق بمؤسسة أخرى'],
+  ['Age / eligibility criteria', 'العمر / شروط الأهلية'],
+  ['No response after follow-ups', 'لا استجابة بعد المتابعة'],
+  ['Other', 'أخرى'],
+];
+
 export default function CrmLeadDetail({ lead, employees, onClose, onChanged }) {
   const { t, ar } = useLang();
   const { user } = useAuth();
@@ -205,16 +214,31 @@ export default function CrmLeadDetail({ lead, employees, onClose, onChanged }) {
   const [tab, setTab] = useState('notes');
   const [stage, setStage] = useState(lead.pipeline_stage || 'submitted');
   const [stageNote, setStageNote] = useState('');
+  const [lostReason, setLostReason] = useState(lead.lost_reason || '');
   useEffect(() => {
     setStage(lead.pipeline_stage || 'submitted');
-  }, [lead.pipeline_stage]);
+    setLostReason(lead.lost_reason || '');
+  }, [lead.pipeline_stage, lead.lost_reason]);
 
   const changeStage = async () => {
     const from = lead.pipeline_stage || 'submitted';
     if (stage === from) return;
+    const isLost = stage === 'lost' || stage === 'rejected';
+    const finalLostReason = isLost ? (lostReason.trim() || stageNote.trim() || null) : lead.lost_reason;
     const res = await run(async () => {
-      await updateRow('admissions', lead.id, { pipeline_stage: stage, status: STAGE_STATUS[stage], reviewed_at: new Date().toISOString() });
-      await insertRow('admission_status_history', { admission_id: lead.id, from_stage: from, to_stage: stage, changed_by: user?.id, note: stageNote || null });
+      await updateRow('admissions', lead.id, {
+        pipeline_stage: stage,
+        status: STAGE_STATUS[stage],
+        reviewed_at: new Date().toISOString(),
+        ...(isLost ? { lost_reason: finalLostReason } : {}),
+      });
+      await insertRow('admission_status_history', {
+        admission_id: lead.id,
+        from_stage: from,
+        to_stage: stage,
+        changed_by: user?.id,
+        note: [finalLostReason && isLost ? `Lost reason: ${finalLostReason}` : null, stageNote].filter(Boolean).join(' · ') || null,
+      });
     }, t('Stage updated', 'تم تحديث المرحلة'));
     if (res.ok) {
       setStageNote('');
@@ -240,12 +264,24 @@ export default function CrmLeadDetail({ lead, employees, onClose, onChanged }) {
         [t('Previous education', 'التعليم السابق'), lead.previous_education],
         [t('Received', 'تاريخ الاستلام'), formatDate(lead.created_at)],
         [t('Next follow-up', 'المتابعة القادمة'), fmtDateTime(lead.follow_up_at)],
+        [t('Lost reason', 'سبب الخسارة'), lead.lost_reason],
       ]} />
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
         <Field label={t('Move to stage', 'نقل إلى مرحلة')}>
           <Select value={stage} onChange={(e) => setStage(e.target.value)} options={CRM_STAGES.filter((s) => s.value !== 'enrolled' || lead.pipeline_stage === 'enrolled').map((s) => ({ value: s.value, label: t(s.en, s.ar) }))} />
         </Field>
-        <Field label={t('Reason / note', 'السبب / ملاحظة')}><Input value={stageNote} onChange={(e) => setStageNote(e.target.value)} /></Field>
+        {(stage === 'lost' || stage === 'rejected') ? (
+          <Field label={t('Lost reason', 'سبب الخسارة')}>
+            <Select
+              value={lostReason}
+              onChange={(e) => setLostReason(e.target.value)}
+              placeholder={t('Select reason…', 'اختر السبب…')}
+              options={LOST_REASONS.map(([en, arLabel]) => ({ value: en, label: t(en, arLabel) }))}
+            />
+          </Field>
+        ) : (
+          <Field label={t('Reason / note', 'السبب / ملاحظة')}><Input value={stageNote} onChange={(e) => setStageNote(e.target.value)} /></Field>
+        )}
         <Button disabled={busy || stage === (lead.pipeline_stage || 'submitted')} onClick={changeStage}>{t('Update stage', 'تحديث المرحلة')}</Button>
         <Field label={t('Owner', 'المسؤول')}>
           <Select value={lead.assigned_to || ''} onChange={(e) => assign(e.target.value)} placeholder="—" options={employees.map((p) => ({ value: p.id, label: p.full_name || p.email }))} />

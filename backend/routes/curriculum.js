@@ -20,8 +20,11 @@ router.get('/', async (req, res) => {
 // Get curriculum for specific class
 router.get('/class/:classNumber', async (req, res) => {
   try {
-    const { classNumber } = req.params;
-    const curriculum = await Curriculum.findOne({ classNumber: parseInt(classNumber) })
+    const classNum = Number.parseInt(req.params.classNumber, 10);
+    if (Number.isNaN(classNum)) {
+      return res.status(400).json({ error: 'Invalid class number' });
+    }
+    const curriculum = await Curriculum.findOne({ classNumber: classNum })
       .populate('modules.books');
     
     if (!curriculum) {
@@ -61,8 +64,11 @@ router.get('/modules', async (req, res) => {
 // Get books for specific class
 router.get('/class/:classNumber/books', async (req, res) => {
   try {
-    const { classNumber } = req.params;
-    const curriculum = await Curriculum.findOne({ classNumber: parseInt(classNumber) })
+    const classNum = Number.parseInt(req.params.classNumber, 10);
+    if (Number.isNaN(classNum)) {
+      return res.status(400).json({ error: 'Invalid class number' });
+    }
+    const curriculum = await Curriculum.findOne({ classNumber: classNum })
       .populate('modules.books');
     
     if (!curriculum) {

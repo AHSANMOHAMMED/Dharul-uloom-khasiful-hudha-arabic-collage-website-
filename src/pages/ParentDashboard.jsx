@@ -140,11 +140,10 @@ export default function ParentDashboard() {
           .from('student_fees')
           .select('*')
           .eq('student_id', childId)
-          // online payment targets the OLDEST open month (arrears first), as the counter does;
-          // newest-first over the last 3 months paid the latest month and hid older arrears.
+          // online payment targets the OLDEST open month (arrears first), as the counter does.
           .in('status', ['unpaid', 'partial'])
-          .order('month', { ascending: true })
-          .limit(3),
+          .is('cancelled_at', null)
+          .order('month', { ascending: true }),
       ]);
 
       let jobData = { data: [] };
@@ -809,7 +808,12 @@ export default function ParentDashboard() {
               <ReceiptsArrears studentId={selectedChild.id} />
               {payableFee && (
                 <div className="rounded-[14px] bg-paper-white border border-sand-border p-6 shadow-manuscript">
-                  <p className="text-xs text-ink-text-muted mb-3">{tx('دفع عبر الإنترنت (إن وُجدت فاتورة نشطة)', 'Online payment when an active bill exists')}</p>
+                  <p className="text-xs text-ink-text-muted mb-1">
+                    {tx('الفاتورة الشهرية التالية للسداد', 'Next monthly invoice due')}:{' '}
+                    <span className="font-mono font-semibold text-ink-green-900">{payableFee.month}</span>
+                    {payableFee.invoice_no ? ` · ${payableFee.invoice_no}` : ''}
+                    {payableFee.due_date ? ` · ${tx('الاستحقاق', 'Due')}: ${payableFee.due_date}` : ''}
+                  </p>
                   <PayFeeButton fee={payableFee} />
                 </div>
               )}

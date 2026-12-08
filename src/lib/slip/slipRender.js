@@ -1,5 +1,6 @@
 import { toast } from 'react-toastify';
 import { tx } from '../tx';
+import { printHtmlDocument } from '../printHtml';
 import { getSlipSettings, normalizeSlipSettings } from './slipSettings';
 
 /**
@@ -389,22 +390,7 @@ export function slipEscp(models, settings, { quality = 'lq' } = {}) {
 // Entry points
 // ---------------------------------------------------------------------------
 function openWindow(html) {
-  const win = window.open('', '_blank', 'width=980,height=820');
-  if (!win) {
-    toast.error(tx('تم حظر النافذة المنبثقة: اسمح بالنوافذ المنبثقة للطباعة.', 'Pop-up blocked: allow pop-ups to print.'));
-    return null;
-  }
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  setTimeout(() => {
-    try {
-      win.print();
-    } catch {
-      /* the Print button stays on the page */
-    }
-  }, 450);
-  return win;
+  return printHtmlDocument(html, { delayMs: 450 });
 }
 
 function download(bytes, filename) {

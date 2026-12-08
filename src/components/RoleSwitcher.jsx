@@ -12,6 +12,7 @@ const ROLE_DEFS = [
   { key: 'warden', label_ar: 'مشرف السكن', label_en: 'Warden', color: 'bg-mint-wash-100 text-emerald-700 border-emerald-700/30', match: (a) => a.hasRole?.('warden') },
   { key: 'counselor', label_ar: 'المرشد', label_en: 'Counselor', color: 'bg-mint-wash-100 text-ink-green-900 border-ink-green-900/30', match: (a) => a.hasRole?.('counselor') },
   { key: 'exam', label_ar: 'الامتحانات', label_en: 'Exams', color: 'bg-gold-wash-100 text-brass-gold-500 border-brass-gold-500/40', match: (a) => a.hasRole?.('exam_officer') },
+  { key: 'store', label_ar: 'مدير المخزن', label_en: 'Store Manager', color: 'bg-mint-wash-100 text-emerald-700 border-emerald-700/30', match: (a) => a.isStoreManager, to: '/erp?module=inventory' },
   { key: 'principal', label_ar: 'المدير', label_en: 'Principal', color: 'bg-mint-wash-100 text-ink-green-900 border-ink-green-900/30', match: (a) => a.isPrincipal },
   { key: 'vp', label_ar: 'نائب المدير', label_en: 'Vice Principal', color: 'bg-mint-wash-100 text-emerald-700 border-emerald-700/30', match: (a) => a.isVP },
   { key: 'librarian', label_ar: 'أمين المكتبة', label_en: 'Librarian', color: 'bg-mint-wash-100 text-emerald-700 border-emerald-700/30', match: (a) => a.isLibrarian },

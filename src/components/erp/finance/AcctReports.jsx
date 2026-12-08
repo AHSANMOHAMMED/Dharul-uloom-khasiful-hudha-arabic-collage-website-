@@ -279,6 +279,96 @@ function BalanceSheet({ org }) {
   );
 }
 
+function AgedReceivables({ org }) {
+  const { t } = useLang();
+  const [asOf, setAsOf] = useState(today());
+  const [state] = useAsync(() => rpc('aged_receivables', { p_as_of: asOf || today() }), [asOf]);
+
+  return (
+    <AsyncView state={state}>
+      {(all) => {
+        const rows = all || [];
+        const sum = (k) => rows.reduce((s, r) => s + num(r[k]), 0);
+        return (
+          <>
+            <FilterBar>
+              <Field label={t('As of', 'حتى تاريخ')}>
+                <Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+              </Field>
+              <div className="flex gap-2 pb-0.5">
+                <Button size="sm" variant="secondary" disabled={!rows.length} onClick={() => downloadCsv(`aged-receivables-${asOf}.csv`, rows)}>
+                  {t('CSV', 'CSV')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!rows.length}
+                  onClick={() =>
+                    printDocument({
+                      title: 'Aged Receivables',
+                      org,
+                      body: `<p class="muted" style="margin-bottom:10px;">As of ${esc(formatDate(asOf))}</p>${printTable(
+                        [
+                          { label: 'Index' }, { label: 'Student' }, { label: 'Class' },
+                          { label: 'Not due', num: true }, { label: '0–30d', num: true },
+                          { label: '31–60d', num: true }, { label: '61–90d', num: true },
+                          { label: '90+d', num: true }, { label: 'Total', num: true },
+                        ],
+                        rows.map((r) => [
+                          esc(r.index_number || '—'), esc(r.full_name), esc(r.class_number ?? '—'),
+                          money(r.not_due), money(r.d0_30), money(r.d31_60),
+                          money(r.d61_90), money(r.d90_plus), money(r.total),
+                        ]),
+                        ['', 'Total', '', money(sum('not_due')), money(sum('d0_30')), money(sum('d31_60')), money(sum('d61_90')), money(sum('d90_plus')), money(sum('total'))],
+                      )}`,
+                    })
+                  }
+                >
+                  {t('Print', 'طباعة')}
+                </Button>
+              </div>
+            </FilterBar>
+            <div className="overflow-x-auto rounded-xl border border-gray-800">
+              <table className="min-w-full text-sm">
+                <thead className="bg-gray-900/80 text-gray-400">
+                  <tr>
+                    <th className="px-3 py-2 text-start">{t('Student', 'الطالب')}</th>
+                    <th className="px-3 py-2 text-end">{t('Not due', 'غير مستحق')}</th>
+                    <th className="px-3 py-2 text-end">0–30d</th>
+                    <th className="px-3 py-2 text-end">31–60d</th>
+                    <th className="px-3 py-2 text-end">61–90d</th>
+                    <th className="px-3 py-2 text-end">90+d</th>
+                    <th className="px-3 py-2 text-end">{t('Total', 'الإجمالي')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800">
+                  {rows.map((r) => (
+                    <tr key={r.student_id}>
+                      <td className="px-3 py-2">
+                        <div className="text-white font-medium">{r.full_name}</div>
+                        <div className="text-xs text-gray-400">{r.index_number || '—'} · {t('Class', 'الصف')} {r.class_number ?? '—'}</div>
+                      </td>
+                      <td className="px-3 py-2 text-end tabular-nums text-gray-300">{formatMoney(r.not_due)}</td>
+                      <td className="px-3 py-2 text-end tabular-nums text-gray-200">{formatMoney(r.d0_30)}</td>
+                      <td className="px-3 py-2 text-end tabular-nums text-amber-300">{formatMoney(r.d31_60)}</td>
+                      <td className="px-3 py-2 text-end tabular-nums text-orange-300">{formatMoney(r.d61_90)}</td>
+                      <td className="px-3 py-2 text-end tabular-nums text-red-400 font-semibold">{formatMoney(r.d90_plus)}</td>
+                      <td className="px-3 py-2 text-end tabular-nums text-white font-bold">{formatMoney(r.total)}</td>
+                    </tr>
+                  ))}
+                  {!rows.length && (
+                    <tr><td colSpan={7} className="px-3 py-6 text-center text-gray-500">{t('No open receivables.', 'لا توجد ذمم مدينة مفتوحة.')}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        );
+      }}
+    </AsyncView>
+  );
+}
+
 export default function AcctReports() {
   const { t } = useLang();
   const { user } = useAuth();
@@ -291,6 +381,7 @@ export default function AcctReports() {
           { id: 'tb', label: t('Trial balance', 'ميزان المراجعة') },
           { id: 'is', label: t('Income statement', 'قائمة الدخل') },
           { id: 'bs', label: t('Balance sheet', 'الميزانية العمومية') },
+          { id: 'aged', label: t('Aged receivables', 'أعمار الذمم') },
         ]}
         active={tab}
         onChange={setTab}
@@ -298,6 +389,7 @@ export default function AcctReports() {
       {tab === 'tb' && <TrialBalance org={org} />}
       {tab === 'is' && <IncomeStatement org={org} />}
       {tab === 'bs' && <BalanceSheet org={org} />}
+      {tab === 'aged' && <AgedReceivables org={org} />}
     </Card>
   );
 }

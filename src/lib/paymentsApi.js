@@ -80,7 +80,7 @@ export async function waitForPayment(orderId, { timeoutMs = 30000, intervalMs = 
     if (isCancelled?.()) return { status: 'aborted', txn: last };
     const { data } = await supabase
       .from('payment_transactions')
-      .select('id, status, amount, currency, fee_id, student_id, gateway_order_id, updated_at')
+      .select('id, status, amount, currency, fee_id, student_id, gateway_order_id, receipt_no, updated_at')
       .eq('gateway_order_id', orderId)
       .maybeSingle();
     last = data || last;

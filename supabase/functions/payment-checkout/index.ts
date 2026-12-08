@@ -30,14 +30,14 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 
   const expectedSig = merchantSecret ? await checkoutSignature(orderId, merchantSecret) : '';
-  if (!orderId || !merchantSecret || !safeEqual(sig, expectedSig)) {
+  if (!orderId || !merchantId || !merchantSecret || !safeEqual(sig, expectedSig)) {
     return html('<div class="card"><h2>Invalid payment link</h2><p>Please start the payment again from the app.</p></div>', 400);
   }
 
   const admin = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const { data: txn } = await admin
     .from('payment_transactions')
-    .select('amount, currency, status, student_id, metadata, gateway_order_id')
+    .select('amount, currency, status, org_id, student_id, metadata, gateway_order_id')
     .eq('gateway_order_id', orderId)
     .maybeSingle();
 
@@ -45,7 +45,10 @@ Deno.serve(async (req) => {
     return html('<div class="card"><h2>Payment link expired</h2><p>This payment was already processed or cancelled.</p></div>', 410);
   }
 
-  const { data: student } = await admin.from('profiles').select('full_name, email, phone').eq('id', txn.student_id).maybeSingle();
+  const [{ data: student }, { data: org }] = await Promise.all([
+    admin.from('profiles').select('full_name, email, phone').eq('id', txn.student_id).maybeSingle(),
+    admin.from('organizations').select('address, country').eq('id', txn.org_id).maybeSingle(),
+  ]);
   const amount = Number(txn.amount).toFixed(2);
   const currency = txn.currency || 'LKR';
   const name = (student?.full_name || 'Student Fee').trim();
@@ -62,9 +65,9 @@ Deno.serve(async (req) => {
     last_name: name.split(' ').slice(1).join(' ') || 'Fee',
     email: student?.email || '',
     phone: student?.phone || '',
-    address: 'Kalpitiya',
+    address: (org?.address || 'Kalpitiya').toString(),
     city: 'Puttalam',
-    country: 'Sri Lanka',
+    country: (org?.country === 'LK' ? 'Sri Lanka' : (org?.country || 'Sri Lanka')).toString(),
     hash: checkoutHash(merchantId, orderId, amount, currency, merchantSecret),
   };
   const inputs = Object.entries(fields)

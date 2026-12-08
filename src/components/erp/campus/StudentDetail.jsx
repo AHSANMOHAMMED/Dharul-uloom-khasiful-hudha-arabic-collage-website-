@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, ErrorNote, Field, Input, Loading, Select, Stat, StatusBadge, Table, Tabs, Textarea, useAsync, useLang } from '../ui';
-import { formatDate, formatMoney, query, rpc, updateRow } from '../../../lib/erp/rpc';
+import { deleteRow, formatDate, formatMoney, insertRow, query, rpc, updateRow } from '../../../lib/erp/rpc';
 import { classOptions } from '../../../lib/erp/campusApi';
 import { KeyValue, WideModal } from './common';
 import { useAction } from './hooks';
@@ -319,6 +319,96 @@ function GuardianLinks({ student }) {
   );
 }
 
+const LOG_TYPES = ['Academic', 'General', 'Achievement', 'Warning', 'Medical'];
+
+function StudentLogs({ student }) {
+  const { t } = useLang();
+  const auth = useAuth();
+  const [busy, run] = useAction();
+  const [logType, setLogType] = useState('General');
+  const [note, setNote] = useState('');
+  const [visibleToGuardian, setVisibleToGuardian] = useState(false);
+  const [state, reload] = useAsync(
+    () => query('student_logs', (q) =>
+      q.select('*, author:profiles!created_by(full_name)')
+        .eq('student_id', student.id)
+        .order('log_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(50)),
+    [student.id]
+  );
+
+  const addLog = async (e) => {
+    e.preventDefault();
+    if (!note.trim()) return;
+    const res = await run(
+      () => insertRow('student_logs', {
+        student_id: student.id,
+        log_type: logType,
+        note: note.trim(),
+        visible_to_guardian: visibleToGuardian,
+        created_by: auth.user?.id || null,
+      }),
+      t('Log entry added', 'تمت إضافة الملاحظة')
+    );
+    if (res.ok) {
+      setNote('');
+      setVisibleToGuardian(false);
+      reload();
+    }
+  };
+
+  const removeLog = async (row) => {
+    if (!window.confirm(t('Delete this log entry?', 'حذف هذه الملاحظة؟'))) return;
+    const res = await run(() => deleteRow('student_logs', row.id), t('Deleted', 'تم الحذف'));
+    if (res.ok) reload();
+  };
+
+  return (
+    <div className="space-y-4">
+      {auth.isEmployee && (
+        <form onSubmit={addLog} className="rounded-xl border border-sand-border bg-parchment-50 p-3 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <Field label={t('Type', 'النوع')}>
+              <Select value={logType} onChange={(e) => setLogType(e.target.value)} options={LOG_TYPES.map((x) => ({ value: x, label: x }))} />
+            </Field>
+            <label className="flex items-center gap-2 text-xs text-ink-text-secondary sm:col-span-2 pb-2">
+              <input
+                type="checkbox"
+                checked={visibleToGuardian}
+                onChange={(e) => setVisibleToGuardian(e.target.checked)}
+                className="accent-emerald-700"
+              />
+              {t('Visible to student & guardian', 'مرئي للطالب وولي الأمر')}
+            </label>
+          </div>
+          <Field label={t('Note', 'الملاحظة')}>
+            <Textarea rows={2} required value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Academic remark, achievement, or follow-up note…', 'ملاحظة أكاديمية أو إنجاز أو متابعة…')} />
+          </Field>
+          <Button type="submit" size="sm" disabled={busy || !note.trim()}>{t('Add log', 'إضافة ملاحظة')}</Button>
+        </form>
+      )}
+      <AsyncView state={state}>
+        {(rows) => (
+          <Table rows={rows} empty={t('No student logs yet.', 'لا توجد ملاحظات بعد.')} columns={[
+            { key: 'log_date', label: t('Date', 'التاريخ'), render: (r) => formatDate(r.log_date) },
+            { key: 'log_type', label: t('Type', 'النوع'), render: (r) => <Badge tone={r.log_type === 'Warning' ? 'red' : r.log_type === 'Achievement' ? 'green' : 'gray'}>{r.log_type}</Badge> },
+            { key: 'note', label: t('Note', 'الملاحظة') },
+            { key: 'author', label: t('By', 'بواسطة'), render: (r) => r.author?.full_name || '—' },
+            {
+              key: 'act',
+              label: '',
+              render: (r) => ((auth.isAcademicAdmin || r.created_by === auth.user?.id) ? (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => removeLog(r)}>{t('Delete', 'حذف')}</Button>
+              ) : null),
+            },
+          ]} />
+        )}
+      </AsyncView>
+    </div>
+  );
+}
+
 function AdminControls({ student, onChanged }) {
   const { t } = useLang();
   const auth = useAuth();
@@ -382,6 +472,7 @@ export default function StudentDetail({ student, onClose, onChanged }) {
         { id: 'guardians', label: t('Guardians', 'أولياء الأمور') },
         { id: 'enrol', label: t('Enrolments', 'التسجيلات') },
         { id: 'perf', label: t('Attendance & results', 'الحضور والنتائج') },
+        { id: 'logs', label: t('Logs', 'السجل') },
         { id: 'fees', label: t('Fees', 'الرسوم') },
         { id: 'account', label: t('Account', 'الحساب') },
       ]} />
@@ -390,6 +481,7 @@ export default function StudentDetail({ student, onClose, onChanged }) {
       {tab === 'guardians' && <GuardianLinks student={student} />}
       {tab === 'enrol' && <Enrolments student={student} />}
       {tab === 'perf' && <AttendanceAndResults student={student} />}
+      {tab === 'logs' && <StudentLogs student={student} />}
       {tab === 'fees' && <Fees student={student} />}
       {tab === 'account' && (
         <AdminControls student={student} onChanged={onChanged} />

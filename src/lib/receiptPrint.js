@@ -1,6 +1,5 @@
-import { toast } from 'react-toastify';
-import { tx } from './tx';
 import { supabaseFunctionBaseUrl } from './supabaseClient';
+import { printHtmlDocument } from './printHtml';
 
 /**
  * Printable official payment slip built from the receipt JSON returned by
@@ -281,20 +280,5 @@ export function receiptHtml(receipt, { copies = 1, paper } = {}) {
  */
 export function printReceipt(receipt, opts = {}) {
   if (!receipt) return;
-  const win = window.open('', '_blank', 'width=860,height=960');
-  if (!win) {
-    toast.error(tx('تم حظر النافذة المنبثقة: اسمح بالنوافذ المنبثقة للطباعة.', 'Pop-up blocked: allow pop-ups to print.'));
-    return;
-  }
-  win.document.write(receiptHtml(receipt, opts));
-  win.document.close();
-  win.focus();
-  // let images (logo) load before the print dialog opens
-  setTimeout(() => {
-    try {
-      win.print();
-    } catch {
-      /* user can still use the Print button */
-    }
-  }, 400);
+  printHtmlDocument(receiptHtml(receipt, opts), { delayMs: 400 });
 }

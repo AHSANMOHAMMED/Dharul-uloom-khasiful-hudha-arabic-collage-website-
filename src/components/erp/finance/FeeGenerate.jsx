@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, Card, Field, Input, Stat, useLang } from '../ui';
 import { currentMonth, formatMoney, generateInvoicesInBatches } from '../../../lib/erp/rpc';
 import { runAction } from '../../../lib/erp/financeApi';
+import { flushOutbound } from '../../../lib/notifyApi';
 import { ConfirmModal } from './shared';
 
 export default function FeeGenerate() {
@@ -64,7 +65,10 @@ export default function FeeGenerate() {
               onProgress: (p) => setResult({ ...p, message: `${p.generated} … (${p.remaining} remaining)` }),
             }),
           );
-          if (res) setResult(res);
+          if (res) {
+            setResult(res);
+            if (res.generated > 0) void flushOutbound(20);
+          }
           return Boolean(res);
         }}
       />

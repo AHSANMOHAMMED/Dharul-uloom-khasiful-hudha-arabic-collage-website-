@@ -82,6 +82,47 @@ export default function ReceiptsArrears({ studentId }) {
             </div>
           </div>
 
+          {months.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-text-muted">
+                {tx('الفواتير الشهرية المستحقة', 'Open Monthly Invoices')}
+              </div>
+              <ul className="space-y-2">
+                {months.map((m, idx) => (
+                  <li
+                    key={m.fee_id || m.month}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-[10px] border p-3 text-xs ${
+                      m.overdue ? 'bg-red-50/60 border-red-200' : 'bg-parchment-50 border-sand-border/80'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-ink-green-900">{m.month}</span>
+                        {m.invoice_no && <span className="text-[11px] text-ink-text-muted">({m.invoice_no})</span>}
+                        {m.overdue && (
+                          <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[10px] font-bold uppercase">
+                            {tx('متأخر', 'Overdue')}
+                          </span>
+                        )}
+                        {idx === 0 && months.length > 1 && (
+                          <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-semibold">
+                            {tx('يُدفع أولاً', 'Pay next')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-ink-text-muted text-[11px] mt-0.5">
+                        {tx('الاستحقاق', 'Due')}: {formatDate(m.due_date)} · {tx('المدفوع', 'Paid')}: {formatMoney(m.paid)} / {formatMoney(m.total_due)}
+                      </div>
+                    </div>
+                    <div className="font-mono font-bold text-feedback-warning tabular-nums">
+                      {formatMoney(m.balance)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {state.receipts.length === 0 ? (
             <p className="text-center text-xs text-ink-text-muted py-3">
               {tx('لا توجد إيصالات مسجلة بعد', 'No fee receipts issued yet')}

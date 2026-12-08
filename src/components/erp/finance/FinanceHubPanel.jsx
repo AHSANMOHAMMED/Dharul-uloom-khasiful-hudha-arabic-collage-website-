@@ -23,6 +23,7 @@ import { listLetterheads } from '../../../lib/erp/documentsApi';
 import { PAYMENT_METHODS, FUND_TYPES, useOrg } from '../../../lib/erp/financeApi';
 import { useAuth } from '../../../context/AuthContext';
 import { currentMonth, formatMoney, today } from '../../../lib/erp/rpc';
+import { flushOutbound } from '../../../lib/notifyApi';
 import { useUrlState } from '../../../lib/useTabParam';
 import { printSlip } from '../../../lib/slip/slipRender';
 import { financeDocSlip, financePaymentSlip } from '../../../lib/slip/slipModels';
@@ -248,7 +249,10 @@ export default function FinanceHubPanel() {
                 if (!window.confirm(t(`Bill every active student for ${month}?`, `إصدار فواتير ${month} لكل الطلاب؟`))) return;
                 const job = await run(() => createBillingJob({ kind: 'monthly_fees', month }));
                 if (job?.status === 'failed') setError(job.error || t('Billing failed', 'فشلت الفوترة'));
-                else if (job) toast.success(t('Monthly fees billed', 'تمت فوترة الرسوم الشهرية'));
+                else if (job) {
+                  toast.success(t('Monthly fees billed', 'تمت فوترة الرسوم الشهرية'));
+                  if (Number(job.summary?.generated || 0) > 0) void flushOutbound(20);
+                }
                 await reload();
               }}
             >

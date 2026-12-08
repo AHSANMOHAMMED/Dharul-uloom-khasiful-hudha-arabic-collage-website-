@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import User from '../models/User.js';
 import nodemailer from 'nodemailer';
+import { verifyToken } from '../middleware/auth.js';
 import {
   validateRegister,
   validateLogin,
@@ -18,6 +19,7 @@ const BCRYPT_ROUNDS = 12;
 // so a database leak does not expose usable reset/verification links.
 const hashToken = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const isValidToken = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const primaryFrontendUrl = () => (process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, '');
 const serverError = (res, error) => {
   console.error(error);
   return res.status(500).json({ success: false, error: 'Internal server error' });
@@ -32,7 +34,7 @@ const createTransporter = () => {
   
   return nodemailer.createTransport({
     host: process.env.EMAIL_HOST,
-    port: parseInt(process.env.EMAIL_PORT),
+    port: parseInt(process.env.EMAIL_PORT || '587', 10),
     secure: process.env.EMAIL_SECURE === 'true', // true for 465, false for other ports
     connectionTimeout: 2000,
     greetingTimeout: 2000,
@@ -96,7 +98,7 @@ router.post('/register', validateRegister, async (req, res) => {
     const transporter = createTransporter();
     if (transporter) {
       try {
-        const verificationUrl = `${process.env.FRONTEND_URL}/verify-email?token=${verificationToken}`;
+        const verificationUrl = `${primaryFrontendUrl()}/verify-email?token=${verificationToken}`;
         await transporter.sendMail({
           from: process.env.EMAIL_USER,
           to: email,
@@ -262,7 +264,7 @@ router.post('/forgot-password', validateEmail, async (req, res) => {
     const transporter = createTransporter();
     if (transporter) {
       try {
-        const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
+        const resetUrl = `${primaryFrontendUrl()}/reset-password?token=${resetToken}`;
         await transporter.sendMail({
           from: process.env.EMAIL_USER,
           to: email,
@@ -339,16 +341,9 @@ router.post('/reset-password', validatePasswordReset, async (req, res) => {
 });
 
 // Get current user
-router.get('/me', async (req, res) => {
+router.get('/me', verifyToken, async (req, res) => {
   try {
-    const token = req.header('Authorization')?.replace('Bearer ', '');
-    
-    if (!token) {
-      return res.status(401).json({ success: false, error: 'No token provided' });
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.id).select('-password');
+    const user = await User.findById(req.user.id).select('-password');
 
     if (!user) {
       return res.status(404).json({ success: false, error: 'User not found' });
@@ -359,7 +354,7 @@ router.get('/me', async (req, res) => {
       data: user
     });
   } catch (error) {
-    res.status(401).json({ success: false, error: 'Invalid token' });
+    serverError(res, error);
   }
 });
 

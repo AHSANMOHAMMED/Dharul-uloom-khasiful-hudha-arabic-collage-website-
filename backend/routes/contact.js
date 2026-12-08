@@ -15,7 +15,7 @@ const createTransporter = () => {
   
   return nodemailer.createTransport({
     host: process.env.EMAIL_HOST,
-    port: parseInt(process.env.EMAIL_PORT),
+    port: parseInt(process.env.EMAIL_PORT || '587', 10),
     secure: process.env.EMAIL_SECURE === 'true', // true for 465, false for other ports
     connectionTimeout: 2000,
     greetingTimeout: 2000,

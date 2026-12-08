@@ -1,0 +1,35 @@
+name: Supabase Keepalive
+
+on:
+  schedule:
+    # Run every 3 days at 06:00 UTC so Supabase Free Tier never auto-pauses (7-day inactivity limit).
+    - cron: '0 6 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase health endpoint and Postgres REST
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY is not configured in GitHub Secrets/Variables."
+            exit 0
+          fi
+
+          BASE_URL="${SUPABASE_URL%/}"
+          echo "Pinging Edge Function health endpoint..."
+          curl -fsS --max-time 15 \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$BASE_URL/functions/v1/health" || true
+
+          echo "Pinging Postgres REST API..."
+          curl -fsS --max-time 15 \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$BASE_URL/rest/v1/organizations?select=id&limit=1" > /dev/null
+          echo "Supabase keepalive succeeded."

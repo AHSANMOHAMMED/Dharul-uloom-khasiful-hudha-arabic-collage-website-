@@ -17,6 +17,9 @@ export const verifyToken = (req, res, next) => {
 };
 
 export const isAdmin = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: 'Access denied. Authentication required.' });
+  }
   if (req.user.role !== 'admin') {
     return res.status(403).json({ success: false, error: 'Access denied. Admin only.' });
   }
@@ -24,6 +27,9 @@ export const isAdmin = (req, res, next) => {
 };
 
 export const isStudentOrParent = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: 'Access denied. Authentication required.' });
+  }
   if (!['student', 'parent'].includes(req.user.role)) {
     return res.status(403).json({ success: false, error: 'Access denied.' });
   }

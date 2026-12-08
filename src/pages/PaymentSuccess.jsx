@@ -112,6 +112,12 @@ export default function PaymentSuccess() {
             <span className="text-ink-text-muted">{tx('رقم المعاملة', 'Reference / Order')}</span>
             <span className="font-mono font-semibold text-ink-green-900">{orderId || '—'}</span>
           </div>
+          {txn?.receipt_no && (
+            <div className="flex justify-between py-1 border-b border-sand-border/60">
+              <span className="text-ink-text-muted">{tx('رقم الإيصال', 'Receipt No')}</span>
+              <span className="font-mono font-semibold text-emerald-700">{txn.receipt_no}</span>
+            </div>
+          )}
           {txn?.amount != null && (
             <div className="flex justify-between py-1 border-b border-sand-border/60">
               <span className="text-ink-text-muted">{tx('المبلغ', 'Amount')}</span>
