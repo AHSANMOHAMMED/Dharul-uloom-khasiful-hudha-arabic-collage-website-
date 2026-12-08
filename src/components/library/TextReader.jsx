@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { cleanArabicWord } from '../../lib/dictionaryApi';
 import { getReadingProgress, saveReadingProgress } from '../../lib/libraryUserApi';
+import { fetchBookPageFromR2, isR2Configured } from '../../lib/r2BooksApi';
 import { tx } from '../../lib/tx';
 
 const HAS_ARABIC = /[ء-يٱ-ۓ]/;
@@ -83,11 +84,26 @@ export default function TextReader({ bookId, totalPages: knownTotal, externalPag
   }, [bookId, knownTotal]);
 
   const load = useCallback(async () => {
-    if (!bookId || !isSupabaseConfigured) {
+    if (!bookId || (!isSupabaseConfigured && !isR2Configured)) {
       setState({ loading: false, page: null, error: null });
       return;
     }
     setState((s) => ({ ...s, loading: true, error: null }));
+
+    // Hybrid R2 + Supabase: prefer Cloudflare R2 JSON (`books/{bookId}.json`) for zero-egress reading
+    if (isR2Configured) {
+      const r2 = await fetchBookPageFromR2(bookId, index);
+      if (r2?.page) {
+        if (!knownTotal && r2.totalPages) setTotal(r2.totalPages);
+        setState({ loading: false, page: r2.page, error: null });
+        return;
+      }
+    }
+
+    if (!isSupabaseConfigured) {
+      setState({ loading: false, page: null, error: null });
+      return;
+    }
     const { data, error } = await supabase
       .from('book_pages')
       .select('id, page_index, page_label, part, content')
@@ -96,7 +112,7 @@ export default function TextReader({ bookId, totalPages: knownTotal, externalPag
       .range(index - 1, index - 1);
     if (error) setState({ loading: false, page: null, error });
     else setState({ loading: false, page: data?.[0] || null, error: null });
-  }, [bookId, index]);
+  }, [bookId, index, knownTotal]);
 
   useEffect(() => {
     load();

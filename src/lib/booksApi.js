@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { r2BookJsonUrl } from './r2BooksApi';
 
 const DEFAULT_PAGE_SIZE = 24;
 
@@ -35,7 +36,7 @@ export async function getBookFileUrl(book) {
   if (!book) return null;
   if (book.drive_preview_url) return book.drive_preview_url;
   if (book.drive_file_id) return buildDrivePreviewUrl(book.drive_file_id);
-  return null;
+  return r2BookJsonUrl(book.shamela_id || book.id);
 }
 
 function normalizeBook(row) {

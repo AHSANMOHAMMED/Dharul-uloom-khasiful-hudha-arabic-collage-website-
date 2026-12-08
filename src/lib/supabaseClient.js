@@ -1,11 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Read configuration from Vite env. These are safe to expose to the browser:
-// the anon key is governed by Row Level Security policies in Supabase.
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// Read configuration from Vite env (supports VITE_* and NEXT_PUBLIC_*).
+// The anon key is governed by Row Level Security policies in Supabase.
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || import.meta.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 export const supabaseFunctionBaseUrl = supabaseUrl || '';
+export const r2PublicUrl = (
+  import.meta.env.VITE_R2_PUBLIC_URL ||
+  import.meta.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
+  ''
+).replace(/\/+$/, '');
 
 // The app should still build and render (with graceful empty states) before a
 // Supabase project has been provisioned, so we guard against missing config
