@@ -9,6 +9,7 @@
 # Dependencies
 node_modules/
 mobile/node_modules/
+.venv/
 
 /.pnp
 .pnp.js
