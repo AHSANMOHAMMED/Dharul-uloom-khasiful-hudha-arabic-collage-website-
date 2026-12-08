@@ -1,6 +1,52 @@
 import { fetchWithTimeout } from './supabaseClient';
 
 const bookCache = new Map();
+const IDB_NAME = 'mutalaah_r2_books_v1';
+const IDB_STORE = 'books';
+
+function openBookDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+          req.result.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGet(key) {
+  const db = await openBookDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSet(key, value) {
+  const db = await openBookDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(value, key);
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
 
 export const r2PublicUrl = (
   import.meta.env.VITE_R2_PUBLIC_URL ||
@@ -55,6 +101,12 @@ export async function fetchBookFromR2(bookId) {
   const key = String(bookId);
   if (bookCache.has(key)) return bookCache.get(key);
 
+  const cachedIdb = await idbGet(key);
+  if (cachedIdb?.totalPages > 0) {
+    bookCache.set(key, cachedIdb);
+    return cachedIdb;
+  }
+
   const url = r2BookJsonUrl(key);
   if (!url) return null;
 
@@ -65,6 +117,7 @@ export async function fetchBookFromR2(bookId) {
     const normalized = normalizeR2BookPayload(json);
     if (normalized.totalPages > 0) {
       bookCache.set(key, normalized);
+      void idbSet(key, normalized);
       return normalized;
     }
     return null;

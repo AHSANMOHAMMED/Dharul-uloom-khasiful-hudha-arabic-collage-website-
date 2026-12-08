@@ -8,6 +8,7 @@ import { tx } from './tx';
  */
 
 export const LOOKUP_TIMEOUT_MS = 9_000;
+export const dictionarySessionCache = new Map();
 
 const ARABIC_RUN = /[؀-ۿݐ-ݿࢠ-ࣿ]+/g;
 const ARABIC_PUNCT = /[،؛؟٪-٭۔۝۞۩]/g;
@@ -44,7 +45,13 @@ export async function lookupArabicWord(rawWord, context = '') {
   const word = cleanArabicWord(rawWord);
   if (!word) throw new Error('Enter one Arabic word.');
 
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const ctx = String(context || '').slice(0, 400);
+  const cacheKey = `${word}:${ctx}`;
+  if (dictionarySessionCache.has(cacheKey)) {
+    return dictionarySessionCache.get(cacheKey);
+  }
+
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (supabaseFunctionBaseUrl && anonKey) {
     let token = anonKey;
     try {
@@ -58,7 +65,7 @@ export async function lookupArabicWord(rawWord, context = '') {
       res = await fetch(`${supabaseFunctionBaseUrl.replace(/\/$/, '')}/functions/v1/translate-word`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: anonKey },
-        body: JSON.stringify({ word, context: String(context || '').slice(0, 400) }),
+        body: JSON.stringify({ word, context: ctx }),
         signal: timeoutSignal(LOOKUP_TIMEOUT_MS),
       });
     } catch (error) {
@@ -67,14 +74,18 @@ export async function lookupArabicWord(rawWord, context = '') {
     }
     if (res?.ok) {
       const body = await res.json();
-      return { ...body, results: body?.results || [] };
+      const result = { ...body, results: body?.results || [] };
+      dictionarySessionCache.set(cacheKey, result);
+      return result;
     }
     if (res && res.status === 400) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body?.error || 'Enter one Arabic word.');
     }
   }
-  return viaRpc(word);
+  const rpcResult = await viaRpc(word);
+  dictionarySessionCache.set(cacheKey, rpcResult);
+  return rpcResult;
 }
 
 /** Localised part-of-speech label (literal tx() calls so the Tamil extractor sees them). */

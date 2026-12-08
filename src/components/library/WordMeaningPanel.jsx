@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cleanArabicWord, lookupArabicWord, posLabel } from '../../lib/dictionaryApi';
+import { extractArabicRoot } from '../../lib/arabicRootStemmer';
 import { tx } from '../../lib/tx';
 import Icon from '../Icon';
 
@@ -105,6 +106,7 @@ export default function WordMeaningPanel({ initialWord = '', initialContext = ''
   };
 
   const results = state.data?.results || [];
+  const extractedRoot = word.trim() ? extractArabicRoot(cleanArabicWord(word)) : '';
 
   return (
     <div className={`flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 ${className}`}>
@@ -151,6 +153,12 @@ export default function WordMeaningPanel({ initialWord = '', initialContext = ''
           onChange={(e) => setContext(e.target.value)}
           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-arabic text-base text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
         />
+        {extractedRoot && (
+          <p className="text-xs text-emerald-800">
+            {tx('الجذر المستخرج', 'Extracted root')}:{' '}
+            <span dir="rtl" lang="ar" className="font-arabic text-base font-bold">{extractedRoot}</span>
+          </p>
+        )}
       </form>
 
       <div aria-live="polite" className="min-h-[3rem]">
