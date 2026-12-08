@@ -10,6 +10,8 @@
 node_modules/
 mobile/node_modules/
 .venv/
+__pycache__/
+*.pyc
 
 /.pnp
 .pnp.js
