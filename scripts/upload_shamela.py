@@ -113,12 +113,18 @@ def read_book_file(path: Path) -> Tuple[int, Dict[str, Any], Dict[str, Any]]:
 
     meta = payload.get("book", payload) if isinstance(payload, dict) else {}
     r2_key = f"books/{book_id}.json"
+    title = str(meta.get("title") or meta.get("title_ar") or f"Book {book_id}").strip()
+    category = meta.get("category")
     record = {
-        "id": book_id,
-        "title": str(meta.get("title") or meta.get("title_ar") or f"Book {book_id}").strip(),
+        "shamela_id": book_id,
+        "title": title,
+        "title_ar": title,
         "author": meta.get("author"),
-        "category": meta.get("category"),
+        "category": category,
+        "categories": [category] if category else [],
         "r2_key": r2_key,
+        "is_public": True,
+        "language": "ar",
     }
     return book_id, payload, record
 
@@ -207,7 +213,7 @@ def main() -> None:
     # Batch-upsert book metadata into Supabase `books` in chunks of 500
     for i in tqdm(range(0, len(records), BATCH_SIZE), desc="Upserting Supabase books"):
         chunk = records[i : i + BATCH_SIZE]
-        sb.table("books").upsert(chunk, on_conflict="id").execute()
+        sb.table("books").upsert(chunk, on_conflict="shamela_id").execute()
 
     print(f"Done. Books synced: {len(records)}, Errors: {len(errors)}")
     if errors:
