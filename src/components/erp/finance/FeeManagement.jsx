@@ -12,12 +12,13 @@ import { useUrlState } from '../../../lib/useTabParam';
 
 export default function FeeManagement({ embedded = false }) {
   const { t } = useLang();
-  const { isFinanceStaff } = useAuth();
+  const { isFinanceStaff, isFeeStaff } = useAuth();
+  const canManageFees = Boolean(isFeeStaff ?? isFinanceStaff);
   // Deep link from a student record: ?module=fees&student=<profile id>
   const [params, setParams] = useSearchParams();
   const studentFilter = params.get('student');
   // In the URL (?fees=) so Back/Forward and links reach this tab.
-  const [tab, setTab] = useUrlState('fees', studentFilter ? 'invoices' : isFinanceStaff ? 'receive' : 'overview');
+  const [tab, setTab] = useUrlState('fees', studentFilter ? 'invoices' : canManageFees ? 'receive' : 'overview');
   const clearStudent = () => {
     const next = new URLSearchParams(params);
     next.delete('student');
@@ -25,10 +26,10 @@ export default function FeeManagement({ embedded = false }) {
   };
 
   const tabs = [
-    ...(isFinanceStaff ? [{ id: 'receive', label: t('Receive payment', 'استلام دفعة') }] : []),
+    ...(canManageFees ? [{ id: 'receive', label: t('Receive payment', 'استلام دفعة') }] : []),
     { id: 'overview', label: t('Overview', 'نظرة عامة') },
     { id: 'invoices', label: t('Invoices', 'الفواتير') },
-    ...(isFinanceStaff ? [{ id: 'generate', label: t('Generate invoices', 'إنشاء الفواتير') }] : []),
+    ...(canManageFees ? [{ id: 'generate', label: t('Generate invoices', 'إنشاء الفواتير') }] : []),
     { id: 'setup', label: t('Fee setup', 'إعداد الرسوم') },
     { id: 'concessions', label: t('Concessions', 'الإعفاءات') },
     { id: 'outstanding', label: t('Outstanding', 'المستحقات') },

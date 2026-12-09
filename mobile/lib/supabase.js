@@ -9,6 +9,9 @@ export const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || ex
 export const WEB_URL = (
   process.env.EXPO_PUBLIC_WEB_URL || extra.webUrl || 'https://kashifulhudha.lk'
 ).replace(/\/$/, '');
+export const R2_PUBLIC_URL = (
+  process.env.EXPO_PUBLIC_R2_PUBLIC_URL || extra.r2PublicUrl || ''
+).replace(/\/+$/, '');
 
 export const isConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 

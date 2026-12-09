@@ -257,6 +257,7 @@ export const AuthProvider = ({ children }) => {
   const isTreasurer = hasRole('treasurer');
   const isAccountant = isAdmin || hasRole('accountant');
   const isFinanceStaff = isAdmin || hasRole('treasurer', 'accountant');
+  const isFeeStaff = isFinanceStaff || (user?.accountType === 'staff' && Boolean(user?.isApproved));
   const isPrincipal = hasRole('principal');
   const isVP = hasRole('vice_principal');
 
@@ -283,6 +284,7 @@ export const AuthProvider = ({ children }) => {
     isVP,
     isAccountant,
     isFinanceStaff,
+    isFeeStaff,
     isFinanceViewer: isFinanceStaff || isPrincipal || isVP,
     isHrStaff: isAdmin || hasRole('hr_manager'),
     isAcademicAdmin: isAdmin || hasRole('principal', 'vice_principal', 'exam_officer'),

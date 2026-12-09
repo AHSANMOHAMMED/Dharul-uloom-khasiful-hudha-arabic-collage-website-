@@ -8,6 +8,7 @@ export default function AdminSettings() {
   return (
     <SettingsView
       links={[
+        { href: '/admin/features', icon: 'options-outline', label: 'Role Feature Toggles & SMS Mask' },
         ...(caps.isFinanceViewer ? [{ href: '/finance', icon: 'wallet-outline', label: t('fin.title') }] : []),
         ...(caps.isFinanceViewer ? [{ href: '/finance-hub', icon: 'git-network-outline', label: 'Finance Hub' }] : []),
         ...(caps.isFinanceStaff ? [{ href: '/receive-payment', icon: 'cash-outline', label: t('counter.title') }] : []),

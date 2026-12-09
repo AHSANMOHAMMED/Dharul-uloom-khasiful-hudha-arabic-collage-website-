@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AsyncView, Badge, Button, Card, Field, Icon, Input, Modal, Select, Table, useAsync, useLang } from '../ui';
 import { useAuth } from '../../../context/AuthContext';
 import { query, insertRow, updateRow, deleteRow, formatMoney } from '../../../lib/erp/rpc';
-import { CLASS_OPTIONS, FEE_FREQUENCIES, labelOf, listAccounts, num, runAction, toOptions } from '../../../lib/erp/financeApi';
+import { CLASS_OPTIONS, FEE_FREQUENCIES, invalidateOrg, labelOf, listAccounts, num, runAction, toOptions, useOrg } from '../../../lib/erp/financeApi';
+import { setOrgSmsSender } from '../../../lib/paymentsApi';
 import { ConfirmModal, Num } from './shared';
 
 const blankCategory = { code: '', name: '', name_ar: '', income_account_code: '4100', is_recurring: false, default_amount: '0', is_active: true };
@@ -172,9 +173,71 @@ function StructureForm({ initial, categories, years, onClose, onSaved }) {
   );
 }
 
+function SmsSenderSettingsCard({ org, orgId, canEdit }) {
+  const { t } = useLang();
+  const initialMask = org?.settings?.sms_sender_id || '';
+  const [senderId, setSenderId] = useState(initialMask);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setSenderId(initialMask);
+  }, [initialMask]);
+
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await runAction(async () => {
+      await setOrgSmsSender(senderId.trim().toUpperCase() || null);
+      if (orgId) invalidateOrg(orgId);
+      return true;
+    }, t('SMS sender ID saved', 'تم حفظ معرّف مرسل الرسائل'));
+    setBusy(false);
+    return ok;
+  };
+
+  return (
+    <Card
+      title={t('SMS Sender ID / Masking', 'معرّف مرسل الرسائل القصيرة (القناع)')}
+      actions={
+        <Badge tone={initialMask ? 'green' : 'amber'}>
+          {initialMask || t('Not set (uses default)', 'غير محدد (الافتراضي)')}
+        </Badge>
+      }
+    >
+      <p className="text-xs text-gray-400 mb-3">
+        {t(
+          'Configured mask (max 11 alphanumeric characters, e.g. KASHIFUL) is sent as the SMS Sender ID via Notify.lk / Text.lk / Twilio. Leave blank until your approved mask is issued.',
+          'يُستخدم معرّف المرسل (بحد أقصى 11 حرفًا، مثل KASHIFUL) كقناع للرسائل القصيرة. اتركه فارغًا حتى يتم اعتماد القناع الرسمي.',
+        )}
+      </p>
+      <form onSubmit={save} className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[14rem] max-w-xs">
+          <Field label={t('Approved Sender ID / Mask', 'معرّف المرسل المعتمد')}>
+            <Input
+              className="font-mono uppercase"
+              maxLength={11}
+              value={senderId}
+              disabled={!canEdit || busy}
+              onChange={(e) => setSenderId(e.target.value.toUpperCase())}
+              placeholder="KASHIFUL"
+            />
+          </Field>
+        </div>
+        {canEdit && (
+          <Button type="submit" disabled={busy}>
+            {busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save sender mask', 'حفظ قناع المرسل')}
+          </Button>
+        )}
+      </form>
+    </Card>
+  );
+}
+
 export default function FeeSetup() {
   const { t, ar } = useLang();
-  const { isFinanceStaff } = useAuth();
+  const { user, isFinanceStaff, isFeeStaff } = useAuth();
+  const canManageFees = Boolean(isFeeStaff ?? isFinanceStaff);
+  const org = useOrg(user?.orgId);
   const [editingCat, setEditingCat] = useState(null);
   const [editingStruct, setEditingStruct] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -206,7 +269,7 @@ export default function FeeSetup() {
             <Card
               title={t('Fee categories', 'فئات الرسوم')}
               actions={
-                isFinanceStaff && (
+                canManageFees && (
                   <Button size="sm" onClick={() => setEditingCat({ ...blankCategory })}>
                     + {t('New category', 'فئة جديدة')}
                   </Button>
@@ -231,7 +294,7 @@ export default function FeeSetup() {
                     key: 'actions',
                     label: '',
                     render: (c) =>
-                      isFinanceStaff && (
+                      canManageFees && (
                         <div className="flex gap-1 justify-end">
                           <Button size="sm" variant="ghost" onClick={() => setEditingCat({ ...c, default_amount: String(c.default_amount) })}>
                             {t('Edit', 'تعديل')}
@@ -255,7 +318,7 @@ export default function FeeSetup() {
             <Card
               title={t('Fee structures', 'هياكل الرسوم')}
               actions={
-                isFinanceStaff && (
+                canManageFees && (
                   <Button size="sm" onClick={() => setEditingStruct({ ...blankStructure })} disabled={!categories.length}>
                     + {t('New structure', 'هيكل جديد')}
                   </Button>
@@ -281,7 +344,7 @@ export default function FeeSetup() {
                     key: 'actions',
                     label: '',
                     render: (s) =>
-                      isFinanceStaff && (
+                      canManageFees && (
                         <div className="flex gap-1 justify-end">
                           <Button
                             size="sm"
@@ -307,6 +370,8 @@ export default function FeeSetup() {
                 ]}
               />
             </Card>
+
+            <SmsSenderSettingsCard org={org} orgId={user?.orgId} canEdit={canManageFees} />
 
             {editingCat && <CategoryForm initial={editingCat} incomeAccounts={incomeOptions} onClose={() => setEditingCat(null)} onSaved={done} />}
             {editingStruct && (

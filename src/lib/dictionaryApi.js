@@ -1,10 +1,12 @@
 import { supabase, isSupabaseConfigured, supabaseFunctionBaseUrl } from './supabaseClient';
+import { normalizeArabic } from './arabicNormalize';
 import { tx } from './tx';
 
 /**
- * Arabic → Tamil word lookup for the library reader.
- * 1. translate-word edge function (dictionary, AI fallback when no match)
- * 2. lookup_arabic_word RPC (dictionary only) when the function is unavailable
+ * Arabic → Tamil + Arabic Lexicon (Al-Mu'jam al-Waseet) word lookup for the library reader.
+ * Queries:
+ * 1. translate-word edge function (if available) or lookup_arabic_word RPC (`dictionary_entries`)
+ * 2. Supabase `public.dictionary` table (10k+ Tamil + Al-Mu'jam al-Waseet / Arabic definitions)
  */
 
 export const LOOKUP_TIMEOUT_MS = 9_000;
@@ -37,6 +39,64 @@ async function viaRpc(word) {
   return { ...(data || {}), results: data?.results || [], from: 'dictionary' };
 }
 
+async function viaDictionaryTable(word) {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const plain = normalizeArabic(word);
+  if (!plain) return [];
+
+  const candidates = [plain];
+  if (plain.startsWith('ال') && plain.length > 3) {
+    candidates.push(plain.slice(2));
+  }
+
+  const { data: exact, error: exactErr } = await supabase
+    .from('dictionary')
+    .select('id, arabic_word, arabic_plain, tamil_meaning, arabic_definition')
+    .in('arabic_plain', candidates)
+    .limit(10);
+
+  let rows = !exactErr && exact?.length ? exact : [];
+  if (rows.length === 0) {
+    const stem = candidates[candidates.length - 1];
+    const { data: prefix, error: prefixErr } = await supabase
+      .from('dictionary')
+      .select('id, arabic_word, arabic_plain, tamil_meaning, arabic_definition')
+      .ilike('arabic_plain', `${stem}%`)
+      .limit(8);
+    if (!prefixErr && prefix?.length) rows = prefix;
+  }
+
+  return rows.map((row) => ({
+    id: `lex-${row.id}`,
+    arabic: row.arabic_word,
+    tamil: row.tamil_meaning,
+    arabic_definition: row.arabic_definition || '',
+    source: 'lexicon',
+    verified: true,
+    match: row.arabic_plain === plain ? 'exact' : 'stem',
+  }));
+}
+
+function mergeLookupResults(primaryResults = [], lexiconResults = []) {
+  const merged = [];
+  const seen = new Map();
+
+  for (const item of [...primaryResults, ...lexiconResults]) {
+    const key = `${normalizeArabic(item.arabic)}::${String(item.tamil || '').trim()}`;
+    if (seen.has(key)) {
+      const existing = seen.get(key);
+      if (!existing.arabic_definition && item.arabic_definition) {
+        existing.arabic_definition = item.arabic_definition;
+      }
+      continue;
+    }
+    const copy = { ...item };
+    seen.set(key, copy);
+    merged.push(copy);
+  }
+  return merged;
+}
+
 /**
  * Look up one Arabic word. Returns
  * { word, normalized, results:[...], from:'dictionary'|'ai', unverified?, note? }.
@@ -50,6 +110,9 @@ export async function lookupArabicWord(rawWord, context = '') {
   if (dictionarySessionCache.has(cacheKey)) {
     return dictionarySessionCache.get(cacheKey);
   }
+
+  const lexiconPromise = viaDictionaryTable(word).catch(() => []);
+  let primaryResult = null;
 
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (supabaseFunctionBaseUrl && anonKey) {
@@ -74,18 +137,36 @@ export async function lookupArabicWord(rawWord, context = '') {
     }
     if (res?.ok) {
       const body = await res.json();
-      const result = { ...body, results: body?.results || [] };
-      dictionarySessionCache.set(cacheKey, result);
-      return result;
-    }
-    if (res && res.status === 400) {
+      primaryResult = { ...body, results: body?.results || [] };
+    } else if (res && res.status === 400) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body?.error || 'Enter one Arabic word.');
     }
   }
-  const rpcResult = await viaRpc(word);
-  dictionarySessionCache.set(cacheKey, rpcResult);
-  return rpcResult;
+
+  if (!primaryResult) {
+    const [rpcSettled, lexSettled] = await Promise.allSettled([viaRpc(word), lexiconPromise]);
+    const rpcData = rpcSettled.status === 'fulfilled' ? rpcSettled.value : null;
+    const lexRows = lexSettled.status === 'fulfilled' ? lexSettled.value : [];
+    if (!rpcData && lexRows.length === 0 && rpcSettled.status === 'rejected') {
+      throw rpcSettled.reason;
+    }
+    const merged = mergeLookupResults(rpcData?.results || [], lexRows);
+    const result = {
+      ...(rpcData || { word, normalized: normalizeArabic(word), from: 'dictionary' }),
+      results: merged,
+    };
+    dictionarySessionCache.set(cacheKey, result);
+    return result;
+  }
+
+  const lexRows = await lexiconPromise;
+  const result = {
+    ...primaryResult,
+    results: mergeLookupResults(primaryResult.results, lexRows),
+  };
+  dictionarySessionCache.set(cacheKey, result);
+  return result;
 }
 
 /** Localised part-of-speech label (literal tx() calls so the Tamil extractor sees them). */
@@ -110,4 +191,4 @@ export function posLabel(pos) {
   }
 }
 
-export { normalizeArabic } from './arabicNormalize';
+export { normalizeArabic };

@@ -24,10 +24,49 @@ export function allocateOldestFirst(months, amount) {
   return { rows, unallocated: left / 100 };
 }
 
-export function openReceiptPdf(token) {
-  const url = receiptPdfUrl(token);
+export function buildSplitAllocations(months, allocationMap = {}) {
+  let totalCents = 0;
+  let hasError = false;
+  const allocations = [];
+  const rows = (months || []).map((m) => {
+    const balCents = Math.max(cents(m.balance), 0);
+    const raw = allocationMap[m.fee_id];
+    const takeCents = raw === '' || raw === null || raw === undefined ? 0 : cents(raw);
+    const invalid = takeCents < 0 || takeCents > balCents;
+    if (invalid) hasError = true;
+    const validTake = Math.max(0, Math.min(takeCents, balCents));
+    totalCents += validTake;
+    if (validTake > 0 && !invalid) {
+      allocations.push({ fee_id: m.fee_id, amount: validTake / 100 });
+    }
+    return {
+      ...m,
+      paid_now: validTake / 100,
+      balance_after: Math.max(0, balCents - validTake) / 100,
+      invalid,
+    };
+  });
+  return { rows, allocations, totalAmount: totalCents / 100, hasError };
+}
+
+export function openReceiptPdf(token, { download = false } = {}) {
+  const url = receiptPdfUrl(token, { download });
   if (url) window.open(url, '_blank', 'noopener');
   else toast.error(tx('خدمة PDF غير مهيأة.', 'PDF service is not configured.'));
+}
+
+export async function copyReceiptPdfLink(token, t) {
+  const url = receiptPdfUrl(token, { download: true });
+  if (!url) {
+    toast.error(tx('خدمة PDF غير مهيأة.', 'PDF service is not configured.'));
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success(t('PDF receipt link copied', 'تم نسخ رابط PDF للإيصال'));
+  } catch {
+    toast.info(url);
+  }
 }
 
 export async function copyReceiptLink(token, t) {

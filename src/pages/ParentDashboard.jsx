@@ -3,6 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeatureFlagsContext';
+import { PORTAL_TAB_FEATURES } from '../lib/platformApi';
 import { supabase } from '../lib/supabaseClient';
 import PayFeeButton from '../components/PayFeeButton';
 import ReceiptsArrears from '../components/ReceiptsArrears';
@@ -34,6 +36,7 @@ function guardianMay(child, key) {
 
 export default function ParentDashboard() {
   const { user, isParent, loading: authLoading } = useAuth();
+  const { enabled } = useFeatures();
   const { i18n } = useTranslation();
   // Section lives in ?tab= so Back/Forward, refresh and links work.
   const [activeTab, setActiveTab] = useTabParam(PARENT_TABS, 'overview');
@@ -286,8 +289,11 @@ export default function ParentDashboard() {
       { id: 'messages', label_en: 'Tutor & College Chat', label_ar: 'التواصل مع المعلم والكلية', icon: 'forum' },
       { id: 'link', label_en: 'Link Ward', label_ar: 'ربط طالب', icon: 'person_add' },
     ];
-    return items.filter(Boolean);
-  }, [selectedChild, results.length, leaves.length]);
+    return items.filter(Boolean).filter((item) => {
+      const key = PORTAL_TAB_FEATURES[item.id];
+      return !key || enabled(key);
+    });
+  }, [selectedChild, results.length, leaves.length, enabled]);
 
   useEffect(() => {
     const allowed = new Set(navItems.map((n) => n.id));

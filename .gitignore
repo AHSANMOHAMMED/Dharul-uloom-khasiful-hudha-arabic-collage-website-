@@ -13,6 +13,7 @@ mobile/node_modules/
 __pycache__/
 *.pyc
 data/
+.cache/
 
 /.pnp
 .pnp.js

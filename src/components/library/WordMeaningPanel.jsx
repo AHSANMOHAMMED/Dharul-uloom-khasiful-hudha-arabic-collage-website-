@@ -7,14 +7,19 @@ import Icon from '../Icon';
 
 function ResultCard({ r }) {
   const ai = r.source === 'ai';
+  const lexicon = r.source === 'lexicon';
   return (
-    <li className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
+    <li className="rounded-xl border border-emerald-100 bg-white p-3.5 sm:p-4 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div dir="rtl" lang="ar" className="font-arabic text-3xl leading-relaxed text-emerald-950">
+        <div dir="rtl" lang="ar" className="font-arabic text-2xl sm:text-3xl leading-relaxed text-emerald-950">
           {r.arabic}
         </div>
         <div className="flex flex-wrap gap-1">
-          {r.verified ? (
+          {lexicon ? (
+            <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold text-teal-900">
+              {tx('المعجم الوسيط', "Al-Mu'jam al-Waseet")}
+            </span>
+          ) : r.verified ? (
             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">{tx('موثّق', 'Verified')}</span>
           ) : ai ? (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
@@ -41,16 +46,28 @@ function ResultCard({ r }) {
         )}
         {r.part_of_speech && <span>{posLabel(r.part_of_speech)}</span>}
       </div>
-      <p lang="ta" className="mt-2 text-lg font-bold leading-snug text-emerald-800">
-        {r.tamil}
-      </p>
+      {r.tamil && (
+        <p lang="ta" className="mt-2 text-base sm:text-lg font-bold leading-snug text-emerald-800">
+          {r.tamil}
+        </p>
+      )}
+      {r.arabic_definition && (
+        <div className="mt-2 rounded-lg border border-emerald-100 bg-parchment-50/70 p-2.5">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-800/80 mb-1">
+            {tx('المعنى العربي (المعجم الوسيط)', "Arabic Lexicon (Al-Mu'jam al-Waseet)")}
+          </span>
+          <p dir="rtl" lang="ar" className="font-arabic text-base leading-relaxed text-slate-800">
+            {r.arabic_definition}
+          </p>
+        </div>
+      )}
       {r.english && (
-        <p lang="en" dir="ltr" className="text-sm text-slate-600">
+        <p lang="en" dir="ltr" className="mt-1.5 text-xs sm:text-sm text-slate-600">
           {r.english}
         </p>
       )}
       {(r.example_ar || r.example_ta) && (
-        <div className="mt-2 rounded-lg bg-slate-50 p-2 text-sm">
+        <div className="mt-2 rounded-lg bg-slate-50 p-2 text-xs sm:text-sm">
           {r.example_ar && (
             <p dir="rtl" lang="ar" className="font-arabic text-base text-slate-800">
               {r.example_ar}
@@ -109,9 +126,11 @@ export default function WordMeaningPanel({ initialWord = '', initialContext = ''
   const extractedRoot = word.trim() ? extractArabicRoot(cleanArabicWord(word)) : '';
 
   return (
-    <div className={`flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 ${className}`}>
+    <div className={`flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 sm:p-4 ${className}`}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-emerald-900">{tx('معنى الكلمة (عربي ← تاميل)', 'Word meaning (Arabic → Tamil)')}</h3>
+        <h3 className="text-sm sm:text-base font-bold text-emerald-900">
+          {tx('معنى الكلمة (تاميل + المعجم)', 'Word Meaning (Tamil + Arabic Lexicon)')}
+        </h3>
         {onClose && (
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-slate-900 flex items-center justify-center" aria-label={tx('إغلاق', 'Close')}>
             <Icon name="close" className="text-[16px]" />
@@ -187,7 +206,7 @@ export default function WordMeaningPanel({ initialWord = '', initialContext = ''
                 {state.data.note ? ` (${state.data.note})` : ''}
               </p>
             ) : (
-              <ul className="max-h-[50vh] space-y-2 overflow-y-auto">
+              <ul className="max-h-[42vh] sm:max-h-[50vh] space-y-2 overflow-y-auto pe-0.5">
                 {results.map((r, i) => (
                   <ResultCard key={r.id ?? i} r={r} />
                 ))}

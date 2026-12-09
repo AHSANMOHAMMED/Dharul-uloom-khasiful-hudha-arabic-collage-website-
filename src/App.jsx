@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, lazy, Suspense } from 'react'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { FeatureFlagsProvider } from './context/FeatureFlagsContext'
+import { TenantProvider } from './context/TenantContext'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import OfflineIndicator from './components/OfflineIndicator'
@@ -161,6 +162,7 @@ function App() {
 
   return (
     <AuthProvider>
+      <TenantProvider>
       <FeatureFlagsProvider>
         <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AppShell>
@@ -207,6 +209,7 @@ function App() {
           </AppShell>
         </Router>
       </FeatureFlagsProvider>
+      </TenantProvider>
     </AuthProvider>
   )
 }

@@ -12,24 +12,41 @@ import {
   toggleFavorite,
 } from '../../lib/libraryUserApi';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import { fetchBookFromR2, isR2Configured } from '../../lib/r2BooksApi';
 import { tx } from '../../lib/tx';
 import TextReader from './TextReader';
 import WordMeaningPanel from './WordMeaningPanel';
 import Icon from '../Icon';
 
+const FONT_STORAGE_KEY = 'maktaba_reader_font_size';
+const MIN_FONT_SIZE = 16;
+const MAX_FONT_SIZE = 40;
+const DEFAULT_FONT_SIZE = 24;
+
+function loadStoredFontSize() {
+  try {
+    const raw = Number(localStorage.getItem(FONT_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw >= MIN_FONT_SIZE && raw <= MAX_FONT_SIZE) return raw;
+  } catch {
+    /* ignore storage errors */
+  }
+  return DEFAULT_FONT_SIZE;
+}
+
 /**
- * Google Drive based reader:
- * 1) Drive preview iframe (default).
- * 2) Direct PDF embed/object.
- * 3) "Text + meanings" mode for books with imported page text (book_pages),
- *    with a floating "Word meaning" panel.
+ * Hybrid Maktaba / Shamela reader:
+ * 1) Interactive Shamela R2 / book_pages text reader with Arabic-to-Tamil & Al-Mu'jam al-Waseet lookup.
+ * 2) Google Drive preview iframe.
+ * 3) Direct PDF embed/object.
  */
 export default function BookReader({ book }) {
   useTranslation(); // subscribe: re-render on language change
   const [theme, setTheme] = useState('paper'); // paper | sepia | dark
-  const [mode, setMode] = useState('iframe'); // iframe | embed | text
+  const [fontSize, setFontSize] = useState(loadStoredFontSize);
+  const [mode, setMode] = useState(() => (book?.r2_key || (!book?.drive_preview_url && !book?.drive_file_id) ? 'text' : 'iframe'));
   const [embedFailed, setEmbedFailed] = useState(false);
   const [pageCount, setPageCount] = useState(0);
+  const [r2PageCount, setR2PageCount] = useState(0);
   const [meaning, setMeaning] = useState(null); // { word, context } when the panel is open
   const [currentPage, setCurrentPage] = useState(1);
   const [jumpPage, setJumpPage] = useState(null);
@@ -122,28 +139,25 @@ export default function BookReader({ book }) {
     setNotes((prev) => prev.filter((n) => n.id !== id));
   };
 
+  const updateFontSize = (delta) => {
+    setFontSize((prev) => {
+      const next = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, prev + delta));
+      try {
+        localStorage.setItem(FONT_STORAGE_KEY, String(next));
+      } catch {
+        /* ignore storage errors */
+      }
+      return next;
+    });
+  };
+
+  const textPageCount = r2PageCount || pageCount;
+
   const openAtPage = (pageNum) => {
-    if (!pageNum || pageCount <= 0) return;
+    if (!pageNum || textPageCount <= 0) return;
     setMode('text');
     setJumpPage({ page: pageNum, key: Date.now() });
   };
-
-  // "Text + meanings" mode is offered only for books with imported page text.
-  useEffect(() => {
-    setPageCount(0);
-    if (!book?.id || !isSupabaseConfigured) return undefined;
-    let alive = true;
-    supabase
-      .from('book_pages')
-      .select('id', { count: 'exact', head: true })
-      .eq('book_id', book.id)
-      .then(({ count, error }) => {
-        if (alive && !error) setPageCount(count || 0);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [book?.id]);
 
   const previewUrl = useMemo(
     () => book?.drive_preview_url || buildDrivePreviewUrl(book?.drive_file_id),
@@ -153,6 +167,40 @@ export default function BookReader({ book }) {
     () => buildDriveDownloadUrl(book?.drive_file_id || book?.drive_preview_url),
     [book]
   );
+
+  // Detect both Cloudflare R2 Shamela JSON and Supabase `book_pages` text availability.
+  useEffect(() => {
+    setPageCount(0);
+    setR2PageCount(0);
+    setEmbedFailed(false);
+    if (!book?.id) return undefined;
+    let alive = true;
+
+    if (isR2Configured && (book.r2_key || book.shamela_id || book.id)) {
+      fetchBookFromR2(book.id, { r2Key: book.r2_key, shamelaId: book.shamela_id }).then((r2) => {
+        if (!alive || !r2?.totalPages) return;
+        setR2PageCount(r2.totalPages);
+        if (book.r2_key || !previewUrl) setMode('text');
+      });
+    }
+
+    if (isSupabaseConfigured) {
+      supabase
+        .from('book_pages')
+        .select('id', { count: 'exact', head: true })
+        .eq('book_id', book.id)
+        .then(({ count, error }) => {
+          if (!alive || error) return;
+          const cnt = count || 0;
+          setPageCount(cnt);
+          if (cnt > 0 && !previewUrl) setMode('text');
+        });
+    }
+
+    return () => {
+      alive = false;
+    };
+  }, [book?.id, book?.r2_key, book?.shamela_id, previewUrl]);
 
   if (!book) {
     return (
@@ -175,9 +223,8 @@ export default function BookReader({ book }) {
   ];
 
   const modes = [
-    { id: 'iframe', label: tx('العرض المباشر', 'Preview') },
-    { id: 'embed', label: 'PDF' },
-    ...(pageCount > 0 ? [{ id: 'text', label: tx('النص + المعاني', 'Text + meanings') }] : []),
+    ...(textPageCount > 0 ? [{ id: 'text', label: tx('النص + المعاني', 'Text + meanings') }] : []),
+    ...(previewUrl ? [{ id: 'iframe', label: tx('العرض المباشر', 'Preview') }, { id: 'embed', label: 'PDF' }] : []),
   ];
 
   const fallbackCard = (
@@ -223,39 +270,68 @@ export default function BookReader({ book }) {
     <div className="overflow-hidden rounded-[14px] border border-sand-border shadow-manuscript-md bg-paper-white">
 
       {/* Distraction-Free Top Chrome */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sand-border bg-parchment-50 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-mint-wash-100 text-emerald-700 flex items-center justify-center font-bold text-xs">
-            {'PDF'}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3 border-b border-sand-border bg-parchment-50 px-3 sm:px-4 py-2.5 sm:py-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-8 h-8 shrink-0 rounded-lg bg-mint-wash-100 text-emerald-700 flex items-center justify-center font-bold text-[10px] sm:text-xs">
+            {mode === 'text' ? (r2PageCount > 0 ? 'R2' : 'TXT') : 'PDF'}
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 dir="rtl" className="font-arabic text-sm sm:text-base font-bold text-ink-green-900 line-clamp-1">
               {book.title_ar}
             </h3>
             <p className="text-[11px] text-ink-text-muted font-sans line-clamp-1">
-              {book.author || tx('القراءة المباشرة من Google Drive', 'Direct reading from Google Drive')}
+              {book.author || (mode === 'text'
+                ? tx('قراءة النص التفاعلي مع القاموس', 'Interactive text reader with dictionary')
+                : tx('القراءة المباشرة من Google Drive', 'Direct reading from Google Drive'))}
             </p>
           </div>
         </div>
 
-        {/* Action Controls: Modes, Themes & External Links */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Action Controls: Modes, Font Size, Themes & External Links */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
 
           {/* Reader modes */}
-          <div className="flex items-center bg-sand-border/30 rounded-lg p-0.5 border border-sand-border text-xs">
-            {modes.map((m) => (
+          {modes.length > 1 && (
+            <div className="flex items-center bg-sand-border/30 rounded-lg p-0.5 border border-sand-border text-xs">
+              {modes.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMode(m.id)}
+                  className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors ${
+                    mode === m.id ? 'bg-emerald-700 text-white shadow-xs' : 'text-ink-text-muted'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Font size controls (Text mode) */}
+          {mode === 'text' && (
+            <div className="flex items-center bg-sand-border/30 rounded-lg p-0.5 border border-sand-border text-xs" role="group" aria-label={tx('حجم الخط', 'Font size')}>
               <button
-                key={m.id}
                 type="button"
-                onClick={() => setMode(m.id)}
-                className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors ${
-                  mode === m.id ? 'bg-emerald-700 text-white shadow-xs' : 'text-ink-text-muted'
-                }`}
+                onClick={() => updateFontSize(-2)}
+                disabled={fontSize <= MIN_FONT_SIZE}
+                title={tx('تصغير الخط', 'Decrease font size')}
+                className="px-2 py-1 rounded text-[11px] font-bold text-ink-text-secondary hover:bg-paper-white disabled:opacity-40"
               >
-                {m.label}
+                A-
               </button>
-            ))}
-          </div>
+              <span className="px-1.5 text-[10px] font-mono text-ink-text-muted select-none">{fontSize}</span>
+              <button
+                type="button"
+                onClick={() => updateFontSize(2)}
+                disabled={fontSize >= MAX_FONT_SIZE}
+                title={tx('تكبير الخط', 'Increase font size')}
+                className="px-2 py-1 rounded text-[11px] font-bold text-ink-text-secondary hover:bg-paper-white disabled:opacity-40"
+              >
+                A+
+              </button>
+            </div>
+          )}
 
           {/* Reading Themes */}
           <div className="flex items-center bg-sand-border/30 rounded-lg p-0.5 border border-sand-border text-xs">
@@ -366,7 +442,7 @@ export default function BookReader({ book }) {
                     <button
                       type="button"
                       onClick={() => openAtPage(b.page_number)}
-                      disabled={pageCount <= 0}
+                      disabled={textPageCount <= 0}
                       className="text-start flex-1 truncate font-medium text-emerald-800 hover:underline disabled:no-underline disabled:text-ink-text-primary"
                     >
                       {tx('صفحة', 'Page')} {b.page_number || 1}{b.label ? ` — ${b.label}` : ''}
@@ -415,7 +491,7 @@ export default function BookReader({ book }) {
                         <button
                           type="button"
                           onClick={() => openAtPage(n.page_number)}
-                          disabled={pageCount <= 0}
+                          disabled={textPageCount <= 0}
                           className="text-[11px] font-semibold text-emerald-700 hover:underline disabled:no-underline"
                         >
                           {tx('صفحة', 'Page')} {n.page_number}
@@ -439,15 +515,19 @@ export default function BookReader({ book }) {
       )}
 
       {/* Reader Canvas Area */}
-      <div className={`relative min-h-[75vh] flex items-center justify-center p-2 sm:p-4 ${themeClasses[theme]}`}>
-        {mode === 'text' && pageCount > 0 ? (
+      <div className={`relative min-h-[70vh] sm:min-h-[75vh] flex items-center justify-center p-2 sm:p-4 ${themeClasses[theme]}`}>
+        {mode === 'text' && textPageCount > 0 ? (
           <div className="w-full">
             <TextReader
               bookId={book.id}
-              totalPages={pageCount}
+              r2Key={book.r2_key}
+              shamelaId={book.shamela_id}
+              totalPages={textPageCount}
               externalPage={jumpPage}
               onPageChange={handlePageChange}
               onWord={(word, context) => setMeaning({ word, context })}
+              fontSize={fontSize}
+              theme={theme}
             />
           </div>
         ) : embedFailed || !previewUrl ? (
@@ -480,9 +560,9 @@ export default function BookReader({ book }) {
         <span>{tx('المعرّف', 'ID')}: {book.id}</span>
       </div>
 
-      {/* Floating word-meaning panel */}
+      {/* Floating word-meaning drawer (bottom sheet on mobile, corner drawer on tablet/desktop) */}
       {meaning ? (
-        <div className="fixed bottom-4 end-4 z-40 w-[min(92vw,26rem)] max-h-[85vh] overflow-y-auto rounded-[14px] shadow-manuscript-md">
+        <div className="fixed inset-x-2 bottom-2 sm:inset-x-auto sm:bottom-4 sm:end-4 z-40 sm:w-[26rem] max-h-[82vh] sm:max-h-[85vh] overflow-y-auto rounded-[16px] shadow-manuscript-md">
           <WordMeaningPanel
             initialWord={meaning.word}
             initialContext={meaning.context}
@@ -493,7 +573,7 @@ export default function BookReader({ book }) {
         <button
           type="button"
           onClick={() => setMeaning({ word: '', context: '' })}
-          className="fixed bottom-4 end-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-5 py-3 text-sm font-semibold text-white shadow-manuscript-md hover:bg-emerald-500"
+          className="fixed bottom-4 end-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white shadow-manuscript-md hover:bg-emerald-500 touch-manipulation"
         >
           <Icon name="translate" className="text-[18px]" />
           {tx('معنى كلمة', 'Word meaning')}

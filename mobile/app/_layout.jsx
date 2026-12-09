@@ -76,6 +76,7 @@ function RootStack() {
         <Stack.Screen name="expenses" options={{ title: t('finance.expenses') }} />
         <Stack.Screen name="cheques" options={{ title: t('finance.cheques') }} />
         <Stack.Screen name="library" options={{ title: t('library.title') }} />
+        <Stack.Screen name="library/[id]" options={{ title: t('library.reader') || 'Book Reader' }} />
         <Stack.Screen name="tutor-lms" options={{ title: t('lms.title') }} />
         <Stack.Screen name="payment-success" options={{ title: t('payment.successTitle') }} />
         <Stack.Screen name="payment-cancel" options={{ title: t('payment.cancelTitle') }} />

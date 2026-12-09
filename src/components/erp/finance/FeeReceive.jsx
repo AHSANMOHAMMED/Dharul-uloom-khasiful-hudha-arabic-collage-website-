@@ -3,12 +3,13 @@ import { toast } from 'react-toastify';
 import { AsyncView, Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Stat, StatusBadge, Table, Textarea, useAsync, useLang } from '../ui';
 import { useAuth } from '../../../context/AuthContext';
 import { currentMonth, formatDate, formatMoney, query, rpc, today } from '../../../lib/erp/rpc';
-import { PAYMENT_METHODS, labelOf, num, profilesMap, runAction } from '../../../lib/erp/financeApi';
+import { PAYMENT_METHODS, labelOf, num, profilesMap, runAction, useOrg } from '../../../lib/erp/financeApi';
 import { flushOutbound } from '../../../lib/notifyApi';
-import { monthLabel } from '../../../lib/receiptPrint';
+import { monthLabel, receiptPdfUrl } from '../../../lib/receiptPrint';
+import { buildFeeReceiptSmsPayload, smsPayloadStats, smsShareUrl } from '../../../lib/smsPayload';
 import {
-  allocateOldestFirst, copyReceiptLink, downloadPrn, openReceiptPdf, printReceiptById,
-  printWithPrinter,
+  allocateOldestFirst, buildSplitAllocations, copyReceiptLink, copyReceiptPdfLink, downloadPrn, openReceiptPdf,
+  printReceiptById, printWithPrinter,
 } from './receiptActions';
 import { ConfirmModal, Num, StudentPicker } from './shared';
 import { SlipPrinterButton } from './SlipPrinter';
@@ -22,15 +23,31 @@ function newIdempotencyKey() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function ReceiptSuccess({ receipt, onAnother }) {
+function ReceiptSuccess({ receipt, org, onAnother }) {
   const { t } = useLang();
   const cur = receipt.currency || 'LKR';
+  const guardianName =
+    receipt.student?.guardian_name || receipt.student?.parents?.[0] || receipt.payer_name || '—';
+  const pdfDownloadUrl = receiptPdfUrl(receipt.public_token, { download: true });
+  const smsText = buildFeeReceiptSmsPayload({ receipt });
+  const smsStats = smsPayloadStats(smsText);
+  const senderMask = org?.settings?.sms_sender_id || receipt.organization?.sms_sender_id || '';
+
+  const copySms = async () => {
+    try {
+      await navigator.clipboard.writeText(smsText);
+      toast.success(t('SMS payload copied', 'تم نسخ نص الرسالة'));
+    } catch {
+      toast.info(smsText);
+    }
+  };
+
   return (
     <Card
       title={`${t('Payment received', 'تم استلام الدفعة')} · ${receipt.receipt_no}`}
       actions={<StatusBadge status={receipt.status} />}
     >
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-4">
         <Stat label={t('Amount received', 'المبلغ المستلم')} value={formatMoney(receipt.amount, cur)} />
         <Stat
           label={t('Total arrears after', 'إجمالي المتأخرات بعد الدفع')}
@@ -38,6 +55,7 @@ function ReceiptSuccess({ receipt, onAnother }) {
           tone={num(receipt.arrears_after) > 0 ? 'amber' : 'emerald'}
         />
         <Stat label={t('Student', 'الطالب')} value={receipt.student?.full_name || '—'} hint={receipt.student?.index_number} tone="gray" />
+        <Stat label={t('Guardian', 'ولي الأمر')} value={guardianName} tone="gray" />
       </div>
       <Table
         rows={receipt.allocations || []}
@@ -47,18 +65,52 @@ function ReceiptSuccess({ receipt, onAnother }) {
           { key: 'month', label: t('Month', 'الشهر'), render: (a) => a.month_label || monthLabel(a.month) },
           { key: 'invoice_no', label: t('Invoice', 'الفاتورة'), render: (a) => <span className="font-mono text-xs">{a.invoice_no}</span> },
           { key: 'paid_now', label: t('Paid now', 'المدفوع الآن'), render: (a) => <Num>{formatMoney(a.paid_now, cur)}</Num> },
-          { key: 'balance_after', label: t('Balance', 'الرصيد'), render: (a) => <Num>{formatMoney(a.balance_after, cur)}</Num> },
+          { key: 'balance_after', label: t('Remaining', 'المتبقي'), render: (a) => <Num>{formatMoney(a.balance_after, cur)}</Num> },
         ]}
       />
+      <div className="mt-4 rounded-xl border border-gray-800 bg-gray-900/40 p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-gray-300">
+            {t('SMS Receipt Payload', 'نص رسالة الإيصال (SMS)')}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={senderMask ? 'green' : 'gray'}>
+              {t('Mask', 'القناع')}: {senderMask || t('Default', 'افتراضي')}
+            </Badge>
+            <span className="text-[11px] text-gray-400">
+              {smsStats.encoding} · {smsStats.length} {t('chars', 'حرف')} · {smsStats.segments} {t('SMS', 'رسالة')}
+            </span>
+          </div>
+        </div>
+        <p className="text-xs text-gray-200 bg-gray-950/60 border border-gray-800 rounded-lg p-2.5 break-words font-mono">
+          {smsText}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={copySms}>
+            {t('Copy SMS', 'نسخ الرسالة')}
+          </Button>
+          <a
+            href={smsShareUrl('', smsText)}
+            className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700"
+          >
+            {t('Open SMS app', 'فتح تطبيق الرسائل')}
+          </a>
+        </div>
+      </div>
       <div className="flex flex-wrap gap-2 mt-4">
         <Button onClick={() => printWithPrinter(receipt)}>{t('Print slip', 'طباعة الإيصال')}</Button>
         <SlipPrinterButton org={receipt.organization} size="md" />
         <Button variant="secondary" onClick={() => downloadPrn(receipt)} title={t('Raw ESC/P file: copy /b receipt.prn to the printer share', 'ملف ESC/P خام')}>
           {t('Download .prn (ESC/P)', 'تنزيل ملف ‎.prn')}
         </Button>
-        <Button variant="secondary" onClick={() => openReceiptPdf(receipt.public_token)}>
+        <Button variant="secondary" onClick={() => openReceiptPdf(receipt.public_token, { download: true })}>
           {t('Download PDF', 'تنزيل PDF')}
         </Button>
+        {pdfDownloadUrl && (
+          <Button variant="secondary" onClick={() => copyReceiptPdfLink(receipt.public_token, t)}>
+            {t('Copy PDF link', 'نسخ رابط PDF')}
+          </Button>
+        )}
         <Button variant="secondary" onClick={() => copyReceiptLink(receipt.public_token, t)}>
           {t('Copy receipt link', 'نسخ رابط الإيصال')}
         </Button>
@@ -85,20 +137,45 @@ function PaymentPanel({ studentId, arrears, onReceived }) {
     notes: '',
     date: today(),
   });
+  const [allocMode, setAllocMode] = useState('auto'); // 'auto' | 'split'
+  const [splitMap, setSplitMap] = useState({});
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
-  const amount = num(form.amount);
+  const split = useMemo(() => buildSplitAllocations(months, splitMap), [months, splitMap]);
+  const amount = allocMode === 'split' ? split.totalAmount : num(form.amount);
   const tooMuch = cents(amount) > cents(total);
   const needsRef = form.method !== 'cash';
-  const valid = amount > 0 && !tooMuch && (!needsRef || form.reference.trim());
-  const preview = useMemo(() => allocateOldestFirst(months, amount), [months, amount]);
+  const valid =
+    amount > 0 &&
+    !tooMuch &&
+    !(allocMode === 'split' && (split.hasError || split.allocations.length === 0)) &&
+    (!needsRef || form.reference.trim());
+  const preview = useMemo(
+    () => (allocMode === 'split' ? split : allocateOldestFirst(months, amount)),
+    [allocMode, split, months, amount],
+  );
   // One key per payment attempt: a retry after a timeout returns the same receipt
   // (duplicate: true) instead of charging twice. New student / amount → new key;
   // after a successful receipt the panel remounts and gets a fresh key.
-  const idempotencyKey = useMemo(() => newIdempotencyKey(), [studentId, amount]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allocKey = allocMode === 'split' ? JSON.stringify(split.allocations) : '';
+  const idempotencyKey = useMemo(() => newIdempotencyKey(), [studentId, amount, allocKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const arrearsLeft = Math.max(0, (cents(total) - cents(amount)) / 100);
+
+  const switchToSplit = () => {
+    const seeded = allocateOldestFirst(months, num(form.amount) || oldest);
+    const nextMap = {};
+    seeded.rows.forEach((r) => {
+      if (r.paid_now > 0) nextMap[r.fee_id] = r.paid_now.toFixed(2);
+    });
+    setSplitMap(nextMap);
+    setAllocMode('split');
+  };
+
+  const setMonthSplit = (feeId, val) => {
+    setSplitMap((prev) => ({ ...prev, [feeId]: val }));
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -116,6 +193,7 @@ function PaymentPanel({ studentId, arrears, onReceived }) {
           p_fee: null,
           p_payer_name: payer,
           p_idempotency_key: idempotencyKey,
+          p_allocations: allocMode === 'split' ? split.allocations : null,
         }),
     );
     setBusy(false);
@@ -141,6 +219,30 @@ function PaymentPanel({ studentId, arrears, onReceived }) {
         <Stat label={t('Open months', 'الأشهر المفتوحة')} value={months.length} tone="blue" />
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={allocMode === 'auto' ? 'primary' : 'secondary'}
+            onClick={() => setAllocMode('auto')}
+          >
+            {t('Auto (oldest first)', 'تلقائي (الأقدم أولاً)')}
+          </Button>
+          <Button
+            size="sm"
+            variant={allocMode === 'split' ? 'primary' : 'secondary'}
+            onClick={switchToSplit}
+          >
+            {t('Split across months', 'توزيع على الأشهر')}
+          </Button>
+        </div>
+        {allocMode === 'split' && (
+          <Button size="sm" variant="ghost" onClick={() => setSplitMap({})}>
+            {t('Clear all', 'مسح الكل')}
+          </Button>
+        )}
+      </div>
+
       <Table
         rows={months}
         rowKey="fee_id"
@@ -152,6 +254,7 @@ function PaymentPanel({ studentId, arrears, onReceived }) {
               <div className="flex items-center gap-2">
                 {monthLabel(m.month)}
                 {m.overdue && <Badge tone="red">{t('Overdue', 'متأخر')}</Badge>}
+                {m.month === currentMonth() && <Badge tone="blue">{t('Current', 'الحالي')}</Badge>}
               </div>
             ),
           },
@@ -159,28 +262,79 @@ function PaymentPanel({ studentId, arrears, onReceived }) {
           { key: 'due_date', label: t('Due date', 'تاريخ الاستحقاق'), render: (m) => formatDate(m.due_date) },
           { key: 'total_due', label: t('Total', 'الإجمالي'), render: (m) => <Num>{formatMoney(m.total_due)}</Num> },
           { key: 'paid', label: t('Paid', 'المدفوع'), render: (m) => <Num>{formatMoney(m.paid)}</Num> },
-          { key: 'balance', label: t('Balance', 'الرصيد'), render: (m) => <Num className="text-amber-300">{formatMoney(m.balance)}</Num> },
+          { key: 'balance', label: t('Remaining', 'المتبقي'), render: (m) => <Num className="text-amber-300">{formatMoney(m.balance)}</Num> },
+          ...(allocMode === 'split'
+            ? [
+                {
+                  key: 'pay_now',
+                  label: t('Pay now', 'المدفوع الآن'),
+                  render: (m) => {
+                    const val = splitMap[m.fee_id] ?? '';
+                    const over = val !== '' && cents(val) > cents(m.balance);
+                    return (
+                      <div className="flex items-center gap-1 min-w-[10rem]">
+                        <Input
+                          type="number"
+                          min="0"
+                          max={num(m.balance)}
+                          step="0.01"
+                          value={val}
+                          onChange={(e) => setMonthSplit(m.fee_id, e.target.value)}
+                          placeholder="0.00"
+                          className={over ? 'border-red-500' : ''}
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setMonthSplit(m.fee_id, num(m.balance).toFixed(2))}
+                        >
+                          {t('Full', 'كامل')}
+                        </Button>
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'after',
+                  label: t('After', 'بعد الدفع'),
+                  render: (m) => {
+                    const row = split.rows.find((r) => r.fee_id === m.fee_id);
+                    const rem = row ? row.balance_after : num(m.balance);
+                    return rem > 0 ? <Num>{formatMoney(rem)}</Num> : <Badge tone="green">{t('Paid', 'مدفوع')}</Badge>;
+                  },
+                },
+              ]
+            : []),
         ]}
       />
 
       <div className="rounded-xl border border-gray-800 p-4 bg-gray-900/40 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t('Amount', 'المبلغ')} hint={`${t('Maximum', 'الحد الأقصى')}: ${formatMoney(total)}`}>
-            <Input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
+            <Input
+              type="number"
+              min="0"
+              step="0.01"
+              value={allocMode === 'split' ? amount.toFixed(2) : form.amount}
+              readOnly={allocMode === 'split'}
+              onChange={(e) => set({ amount: e.target.value })}
+            />
           </Field>
-          <div className="flex flex-wrap items-end gap-2">
-            <Button size="sm" variant="secondary" onClick={() => set({ amount: oldest.toFixed(2) })}>
-              {t('Oldest month', 'أقدم شهر')}
-            </Button>
-            {upToNow > 0 && (
-              <Button size="sm" variant="secondary" onClick={() => set({ amount: upToNow.toFixed(2) })}>
-                {t('Up to this month', 'حتى هذا الشهر')}
+          {allocMode === 'auto' && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Button size="sm" variant="secondary" onClick={() => set({ amount: oldest.toFixed(2) })}>
+                {t('Oldest month', 'أقدم شهر')}
               </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => set({ amount: total.toFixed(2) })}>
-              {t('All arrears', 'كل المتأخرات')}
-            </Button>
-          </div>
+              {upToNow > 0 && (
+                <Button size="sm" variant="secondary" onClick={() => set({ amount: upToNow.toFixed(2) })}>
+                  {t('Up to this month', 'حتى هذا الشهر')}
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => set({ amount: total.toFixed(2) })}>
+                {t('All arrears', 'كل المتأخرات')}
+              </Button>
+            </div>
+          )}
           <Field label={t('Method', 'طريقة الدفع')}>
             <Select
               value={form.method}
@@ -210,7 +364,9 @@ function PaymentPanel({ studentId, arrears, onReceived }) {
       {amount > 0 && !tooMuch && (
         <div className="rounded-xl border border-emerald-900 bg-emerald-950/30 p-4 space-y-3">
           <h4 className="text-sm font-semibold text-emerald-300">
-            {t('Allocation preview (oldest month first)', 'معاينة التوزيع (الأقدم أولاً)')}
+            {allocMode === 'split'
+              ? t('Allocation preview (split across months)', 'معاينة التوزيع (موزع على الأشهر)')
+              : t('Allocation preview (oldest month first)', 'معاينة التوزيع (الأقدم أولاً)')}
           </h4>
           <Table
             rows={preview.rows.filter((r) => r.paid_now > 0)}
@@ -387,7 +543,9 @@ function RecentReceipts({ refreshKey }) {
 
 export default function FeeReceive() {
   const { t } = useLang();
-  const { isFinanceStaff } = useAuth();
+  const { user, isFinanceStaff, isFeeStaff } = useAuth();
+  const canManageFees = Boolean(isFeeStaff ?? isFinanceStaff);
+  const org = useOrg(user?.orgId);
   const [studentId, setStudentId] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -405,10 +563,10 @@ export default function FeeReceive() {
   return (
     <div className="space-y-6">
       {receipt ? (
-        <ReceiptSuccess receipt={receipt} onAnother={another} />
+        <ReceiptSuccess receipt={receipt} org={org} onAnother={another} />
       ) : (
         <Card title={t('Receive payment', 'استلام دفعة')}>
-          {!isFinanceStaff && (
+          {!canManageFees && (
             <p className="text-sm text-amber-300 mb-3">{t('Only finance staff can receive payments.', 'فقط موظفو المالية يمكنهم استلام المدفوعات.')}</p>
           )}
           <div className="max-w-xl mb-4">

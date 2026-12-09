@@ -8,6 +8,8 @@ import { useI18n } from '../../lib/i18n';
 import { useLiveTable } from '../../lib/live';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { methodLabel, receiptPdfUrl } from '../../lib/receipts';
+import { resendReceipt } from '../../lib/finance';
+import { useAuth } from '../../lib/auth';
 import { colors, radius } from '../../lib/theme';
 import { Screen, Card, Txt, Button, Badge, Money, useMoney, SectionHeader, Row, KeyValue, EmptyState, LiveIndicator } from '../../components';
 
@@ -15,8 +17,11 @@ export default function ReceiptScreen() {
   const { id } = useLocalSearchParams();
   const receiptId = id ? String(id) : null;
   const { t, lang } = useI18n();
+  const { caps, profile } = useAuth();
   const money = useMoney();
   const [opening, setOpening] = useState(false);
+  const [sendingSms, setSendingSms] = useState(false);
+  const canSendSms = caps?.isFinanceStaff || (profile?.account_type === 'staff' && profile?.is_approved);
 
   const q = useAsync(
     async () => {
@@ -78,6 +83,19 @@ export default function ReceiptScreen() {
       await Share.share({ title: t('receipt.titleNo', { no: r.receipt_no }), message, url: pdfUrl || undefined });
     } catch (e) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const sendSmsReceipt = async () => {
+    if (!receiptId) return;
+    setSendingSms(true);
+    try {
+      await resendReceipt(receiptId);
+      Alert.alert(t('common.success'), 'SMS receipt notification queued & flushed to guardian.');
+    } catch (e) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setSendingSms(false);
     }
   };
 
@@ -174,6 +192,22 @@ export default function ReceiptScreen() {
             <Button style={styles.flex} title={t('receipt.openPdf')} icon="document-text-outline" loading={opening} disabled={!pdfUrl} onPress={openPdf} />
             <Button style={styles.flex} title={t('receipt.share')} icon="share-social-outline" variant="outline" onPress={share} />
           </Row>
+          {canSendSms ? (
+            <Card>
+              <SectionHeader title="SMS Receipt Trigger" />
+              <Txt variant="small">
+                {`Student: ${student.full_name || '—'} · Guardian: ${(student.parents || []).join(', ') || '—'} · Paid: ${money(r.amount, r.currency)} · Months: ${(r.allocations || []).map((a) => a.month_label || a.month).join(', ') || '—'}`}
+              </Txt>
+              {pdfUrl ? <Txt variant="small" selectable>{`PDF Link: ${pdfUrl}`}</Txt> : null}
+              <Button
+                title="Send / Resend SMS Receipt"
+                icon="chatbox-ellipses-outline"
+                variant="gold"
+                loading={sendingSms}
+                onPress={sendSmsReceipt}
+              />
+            </Card>
+          ) : null}
         </>
       ) : null}
     </Screen>

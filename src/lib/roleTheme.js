@@ -13,3 +13,18 @@ export const PORTAL_ACCENT = {
   emerald: 'emerald',
   brass: 'gold',
 };
+
+export const TENANT_COLOR_PRESETS = [
+  { name: 'Kashiful Emerald', primary: '#0B3B2E', accent: '#C29A3A' },
+  { name: 'Royal Navy', primary: '#1E3A5F', accent: '#D4A843' },
+  { name: 'Deep Teal', primary: '#0F4C5C', accent: '#E09F3E' },
+  { name: 'Burgundy Manuscript', primary: '#5C1A2A', accent: '#C59B27' },
+  { name: 'Olive Cedar', primary: '#2D4A22', accent: '#B8860B' },
+];
+
+/** Optional inline style override when a college tenant defines a custom primary color. */
+export function getTenantBadgeStyle(branding) {
+  const color = branding?.primaryColor;
+  if (!color || !/^#[0-9a-fA-F]{3,8}$/.test(color)) return undefined;
+  return { backgroundColor: color, color: '#ffffff', borderColor: 'transparent' };
+}

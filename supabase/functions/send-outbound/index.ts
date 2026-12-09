@@ -334,17 +334,21 @@ Deno.serve(async (req) => {
       }
     }
     const receiptToken: string | undefined = meta.token || meta.receipt_token || meta.data?.token;
+    const pdfLink = meta.type === 'fee_receipt' && receiptToken && supabaseUrl
+      ? `${supabaseUrl.replace(/\/$/, '')}/functions/v1/receipt-pdf?t=${receiptToken}&download=1`
+      : '';
     const link = meta.type === 'fee_receipt' && receiptToken && siteUrl ? ` ${siteUrl}/r/${receiptToken}` : '';
+    const smsLink = pdfLink ? ` PDF: ${pdfLink}` : link;
     const chatLink = meta.type === 'chat_message' && meta.conversation_id && siteUrl
       ? ` ${siteUrl}/messages?conversation=${meta.conversation_id}` : '';
-    const appLink = chatLink.trim() || link.trim() || (siteUrl && meta.link ? `${siteUrl}${String(meta.link).startsWith('/') ? '' : '/'}${meta.link}` : siteUrl);
+    const appLink = chatLink.trim() || link.trim() || pdfLink || (siteUrl && meta.link ? `${siteUrl}${String(meta.link).startsWith('/') ? '' : '/'}${meta.link}` : siteUrl);
     let result: Result;
     try {
       const orgKey = row.org_id || (typeof meta.org_id === 'string' ? meta.org_id : '') || '';
       const senderMask = (orgKey && senders[orgKey]) || Deno.env.get('SMS_SENDER_ID') || '';
       // WhatsApp template {{1}} must carry the full amount/locale body (not just the short title).
       const waLabel = (row.body || row.subject || 'College update').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 320);
-      if (row.channel === 'sms') result = await sendSms(row.to_address, row.body + link, senderMask);
+      if (row.channel === 'sms') result = await sendSms(row.to_address, row.body + smsLink, senderMask);
       else if (row.channel === 'whatsapp') result = await sendWhatsApp(row.to_address, waLabel, appLink || '');
       else if (row.channel === 'email') {
         const att = meta.attach_receipt && receiptToken ? await receiptAttachment(receiptToken) : undefined;

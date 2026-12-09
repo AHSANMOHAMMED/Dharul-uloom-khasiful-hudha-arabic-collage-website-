@@ -64,6 +64,30 @@ export async function setRoleFeature(role, key, enabled) {
   }));
 }
 
+export async function adminListRoleFeatures(role = null, orgId = null) {
+  return unwrap('admin_list_role_features', await supabase.rpc('admin_list_role_features', {
+    p_role: role,
+    p_org: orgId,
+  })) || [];
+}
+
+export async function adminSetRoleFeature(role, key, enabled, orgId = null) {
+  return unwrap('admin_set_role_feature', await supabase.rpc('admin_set_role_feature', {
+    p_role: role,
+    p_key: key,
+    p_enabled: enabled,
+    p_org: orgId,
+  }));
+}
+
+export async function adminClearRoleFeature(role, key, orgId = null) {
+  return unwrap('admin_clear_role_feature', await supabase.rpc('admin_clear_role_feature', {
+    p_role: role,
+    p_key: key,
+    p_org: orgId,
+  }));
+}
+
 export async function listUserFeatures(userId) {
   return unwrap('platform_list_user_features', await supabase.rpc('platform_list_user_features', {
     p_user: userId,

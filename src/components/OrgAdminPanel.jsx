@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { getDefaultOrganization, updateOrganizationBranding } from '../lib/orgApi';
+import { useAuth } from '../context/AuthContext';
+import { useTenant } from '../context/TenantContext';
 import { tx } from '../lib/tx';
 import { supabase } from '../lib/supabaseClient';
 import PrivacyRetentionPanel from './erp/ops/PrivacyRetentionPanel';
 
 export default function OrgAdminPanel() {
   useTranslation(); // re-render on language change
+  const { user } = useAuth();
+  const { refreshTenant } = useTenant();
   const [org, setOrg] = useState(null);
   const [form, setForm] = useState({
     primaryColor: '#0B3B2E',
@@ -19,7 +23,7 @@ export default function OrgAdminPanel() {
 
   useEffect(() => {
     (async () => {
-      const data = await getDefaultOrganization();
+      const data = await getDefaultOrganization(user?.orgId || null);
       setOrg(data);
       if (data?.branding) {
         setForm({
@@ -31,7 +35,7 @@ export default function OrgAdminPanel() {
         });
       }
     })();
-  }, []);
+  }, [user?.orgId]);
 
   const onSave = async (e) => {
     e.preventDefault();
@@ -39,6 +43,7 @@ export default function OrgAdminPanel() {
     try {
       const updated = await updateOrganizationBranding(org.id, form);
       setOrg(updated);
+      await refreshTenant();
       toast.success(tx('تم حفظ إعدادات المؤسسة بنجاح', 'Organization branding saved'));
     } catch (err) {
       toast.error(err.message);

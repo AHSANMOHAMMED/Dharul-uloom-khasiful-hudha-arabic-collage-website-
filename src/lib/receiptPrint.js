@@ -30,9 +30,10 @@ export function esc(value) {
 }
 
 /** URL of the official receipt PDF (edge function, no login needed). */
-export function receiptPdfUrl(token) {
+export function receiptPdfUrl(token, { download = false } = {}) {
   if (!token || !supabaseFunctionBaseUrl) return null;
-  return `${supabaseFunctionBaseUrl.replace(/\/$/, '')}/functions/v1/receipt-pdf?t=${encodeURIComponent(token)}`;
+  const base = `${supabaseFunctionBaseUrl.replace(/\/$/, '')}/functions/v1/receipt-pdf?t=${encodeURIComponent(token)}`;
+  return download ? `${base}&download=1` : base;
 }
 
 /** Public verification link printed on the slip and sent by SMS. */

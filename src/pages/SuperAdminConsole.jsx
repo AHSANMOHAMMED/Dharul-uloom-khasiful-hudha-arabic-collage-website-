@@ -376,7 +376,7 @@ export default function SuperAdminConsole() {
                 </div>
               ))}
               <div className="md:col-span-4 rounded-[14px] border border-sand-border bg-paper-white p-5 flex flex-wrap gap-2">
-                {[['users', 'Invite / approve users'], ['features', 'Feature ACL'], ['communities', 'Communities'], ['finance', 'Open finance in ERP']].map(([id, label]) => (
+                {[['tenants', 'Create / manage colleges'], ['users', 'Invite / approve users'], ['features', 'Feature ACL'], ['communities', 'Communities'], ['finance', 'Open finance in ERP']].map(([id, label]) => (
                   <button key={id} type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white" onClick={() => (id === 'finance' ? enterCollege('financehub') : setSection(id))}>
                     {label}
                   </button>

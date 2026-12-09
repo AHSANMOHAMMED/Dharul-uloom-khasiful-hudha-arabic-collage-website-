@@ -91,3 +91,65 @@ export async function waitForPayment(orderId, { timeoutMs = 30000, intervalMs = 
   }
   return { status: 'processing', txn: last };
 }
+
+/**
+ * Record a manual / counter student fee payment with optional split-arrears
+ * allocations across specific open months: [{ fee_id, amount }].
+ */
+export async function receiveStudentPayment({
+  studentId,
+  amount,
+  method = 'cash',
+  reference = null,
+  notes = null,
+  paidAt = new Date().toISOString(),
+  feeId = null,
+  payerName = null,
+  idempotencyKey = null,
+  allocations = null,
+}) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('receive_student_payment', {
+    p_student: studentId,
+    p_amount: amount,
+    p_method: method,
+    p_reference: reference,
+    p_notes: notes,
+    p_paid_at: paidAt,
+    p_fee: feeId,
+    p_payer_name: payerName,
+    p_idempotency_key: idempotencyKey,
+    p_allocations: allocations && allocations.length ? allocations : null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Edit an open monthly fee invoice (due date, notes, or ledger-safe adjustment). */
+export async function editFeeInvoice({
+  feeId,
+  dueDate = null,
+  notes = null,
+  adjustmentAmount = null,
+  adjustmentReason = null,
+}) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('edit_fee_invoice', {
+    p_fee: feeId,
+    p_due_date: dueDate || null,
+    p_notes: notes ?? null,
+    p_adjustment_amount: adjustmentAmount ? Number(adjustmentAmount) : null,
+    p_adjustment_reason: adjustmentReason?.trim() || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Save the organization's SMS Sender ID / Masking (max 11 chars). */
+export async function setOrgSmsSender(senderId) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  const { error } = await supabase.rpc('set_org_sms_sender', {
+    p_sender: String(senderId || '').trim() || null,
+  });
+  if (error) throw error;
+}

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeatureFlagsContext';
+import { PORTAL_TAB_FEATURES } from '../lib/platformApi';
 import { supabase } from '../lib/supabaseClient';
 import PayFeeButton from '../components/PayFeeButton';
 import ReceiptsArrears from '../components/ReceiptsArrears';
@@ -170,7 +171,10 @@ export default function StudentDashboard() {
     },
     { id: 'lms', label_en: 'Coursework LMS', label_ar: 'الواجبات والتكليفات', icon: 'assignment' },
     { id: 'query', label_en: 'Message Tutor', label_ar: 'مراسلة المشرف', icon: 'help_center' },
-  ];
+  ].filter((item) => {
+    const key = PORTAL_TAB_FEATURES[item.id];
+    return !key || enabled(key);
+  });
 
   if (loading) {
     return (

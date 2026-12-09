@@ -18,6 +18,7 @@ export function getCaps(profile, activeDutyCodes = []) {
   const has = (list) => roles.some((r) => list.includes(r));
 
   const isTutor = p.account_type === 'tutor' && !!p.is_approved;
+  const isLibrarian = isAdmin || p.role === 'librarian' || has(['librarian']);
   const isFinanceStaff = isAdmin || has(['treasurer', 'accountant']);
   const isFinanceViewer = isFinanceStaff || has(LEADERSHIP);
   const isAcademicAdmin = isAdmin || has([...LEADERSHIP, 'exam_officer']);
@@ -35,6 +36,7 @@ export function getCaps(profile, activeDutyCodes = []) {
     isAdmin,
     isEmployee: isAdmin || isEmployeeAccount,
     isTutor,
+    isLibrarian,
     roles,
     isFinanceStaff,
     isFinanceViewer,

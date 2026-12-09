@@ -31,7 +31,8 @@ async function loadInvoices({ month, cls, status }) {
 
 export default function FeeInvoices({ studentId = null, onClearStudent }) {
   const { t } = useLang();
-  const { isFinanceStaff } = useAuth();
+  const { isFinanceStaff, isFeeStaff } = useAuth();
+  const canManageFees = Boolean(isFeeStaff ?? isFinanceStaff);
   const [filters, setFilters] = useState({ month: studentId ? '' : currentMonth(), cls: '', status: '', search: '' });
   const [selected, setSelected] = useState(null);
   const [adding, setAdding] = useState(false);
@@ -82,7 +83,7 @@ export default function FeeInvoices({ studentId = null, onClearStudent }) {
               {t('Showing one student — show all', 'عرض طالب واحد — عرض الكل')}
             </Button>
           )}
-          {isFinanceStaff && (
+          {canManageFees && (
             <Button size="sm" onClick={() => setAdding(true)}>
               + {t('Add charges', 'إضافة رسوم')}
             </Button>

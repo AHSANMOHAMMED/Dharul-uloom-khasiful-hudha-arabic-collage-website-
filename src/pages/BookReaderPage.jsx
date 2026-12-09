@@ -121,7 +121,7 @@ export default function BookReaderPage() {
   }
 
   return (
-    <div className="w-full bg-parchment-50 text-ink-text-primary min-h-screen py-8">
+    <div className="w-full bg-parchment-50 text-ink-text-primary min-h-screen py-4 sm:py-8">
       <Helmet>
         <title>{`${book.title_ar} — ${tx('المكتبة الكاشفية', 'Maktabah Kashifiyyah')}`}</title>
         <meta
@@ -177,9 +177,9 @@ export default function BookReaderPage() {
         <BookReader book={book} />
 
         {/* Book Metadata */}
-        <div className="p-6 rounded-[14px] bg-paper-white border border-sand-border shadow-manuscript space-y-4">
+        <div className="p-4 sm:p-6 rounded-[14px] bg-paper-white border border-sand-border shadow-manuscript space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-serif text-xl font-semibold text-ink-green-900">
+            <h3 className="font-serif text-lg sm:text-xl font-semibold text-ink-green-900">
               {tx('بيانات الكتاب', 'Book details')}
             </h3>
             {book.shamela_id && (
@@ -188,7 +188,7 @@ export default function BookReaderPage() {
               </span>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-xs">
             <MetaCell label={tx('العنوان العربي', 'Arabic title')} value={book.title_ar} arabic />
             <MetaCell label={tx('العنوان الإنجليزي', 'English title')} value={book.title_en || '—'} />
             <MetaCell label={tx('المؤلف', 'Author')} value={book.author || '—'} arabic={Boolean(book.author)} />

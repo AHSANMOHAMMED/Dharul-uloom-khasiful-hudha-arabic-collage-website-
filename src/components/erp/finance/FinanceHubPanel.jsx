@@ -117,7 +117,7 @@ export default function FinanceHubPanel() {
   const { t } = useLang();
   const auth = useAuth();
   const org = useOrg(auth.user?.orgId);
-  const canTakePayment = Boolean(auth.isFinanceStaff || auth.isSuperAdmin);
+  const canTakePayment = Boolean(auth.isFeeStaff || auth.isFinanceStaff || auth.isSuperAdmin);
   const [tab, setTab] = useUrlState('hub', 'documents');
   const [jobs, setJobs] = useState([]);
   const [docs, setDocs] = useState([]);

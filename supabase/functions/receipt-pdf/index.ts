@@ -14,7 +14,9 @@ Deno.serve(async (req) => {
   const rl = checkRateLimit(`receipt:${clientIpOf(req)}`, 60, 60_000);
   if (!rl.allowed) return new Response('Too many requests', { status: 429, headers: cors });
 
-  const token = new URL(req.url).searchParams.get('t') || '';
+  const url = new URL(req.url);
+  const token = url.searchParams.get('t') || '';
+  const download = url.searchParams.get('download') === '1';
   if (!/^[0-9a-f]{32}$/.test(token)) return new Response('Invalid receipt link', { status: 400, headers: cors });
 
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -32,7 +34,7 @@ Deno.serve(async (req) => {
     headers: {
       ...cors,
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${name}"`,
+      'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${name}"`,
       'Cache-Control': 'private, max-age=300',
     },
   });

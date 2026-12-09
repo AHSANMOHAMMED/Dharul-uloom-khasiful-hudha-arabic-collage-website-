@@ -27,6 +27,15 @@ export default function DashboardView() {
           onPress={() => router.push('/analytics')}
         />
       ) : null}
+      {caps.isAdmin ? (
+        <ListItem
+          icon="options-outline"
+          iconColor={colors.gold}
+          title="Role Feature Toggles & SMS Mask"
+          subtitle="Enable/disable modules per role and configure SMS Sender ID"
+          onPress={() => router.push('/admin/features')}
+        />
+      ) : null}
       {q.data ? (
         <>
           <TileGrid>

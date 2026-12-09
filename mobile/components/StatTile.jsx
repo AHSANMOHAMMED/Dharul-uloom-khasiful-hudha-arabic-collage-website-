@@ -1,12 +1,14 @@
 import { View, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius } from '../lib/theme';
+import { useResponsive } from '../lib/responsive';
 import Txt from './Txt';
 
 export default function StatTile({ label, value, icon, tone = colors.primary, sub, onPress }) {
   const Wrapper = onPress ? Pressable : View;
+  const { tileBasis } = useResponsive();
   return (
-    <Wrapper onPress={onPress} style={styles.tile}>
+    <Wrapper onPress={onPress} style={[styles.tile, { flexBasis: tileBasis }]}>
       {icon ? <Ionicons name={icon} size={20} color={tone} /> : null}
       <Txt style={[styles.value, { color: tone }]} numberOfLines={1} adjustsFontSizeToFit>
         {value}

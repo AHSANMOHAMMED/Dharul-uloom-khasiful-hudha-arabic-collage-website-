@@ -157,12 +157,12 @@ export default function Library() {
       </div>
 
       {/* 1. Compact Ink-Green Header with campus crop */}
-      <section className="relative w-full bg-ink-green-900 text-paper-white py-14 overflow-hidden border-b border-sand-border/20">
+      <section className="relative w-full bg-ink-green-900 text-paper-white py-8 sm:py-12 lg:py-14 overflow-hidden border-b border-sand-border/20">
         <img src="/images/campus/building.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-25" />
         <div className="absolute inset-0 bg-ink-green-900/85" aria-hidden="true" />
         <KhatamPattern className="opacity-[0.05]" strokeColor="#FBF8F0" id="library-header-khatam" />
         
-        <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
           <nav className="flex items-center gap-2 text-xs text-dark-text-primary/70" aria-label={tx('مسار التنقل', 'Breadcrumb')}>
             <Link to={portalUrl} className="hover:text-gold-wash-100 transition-colors">{tx('بوابتي', 'My portal')}</Link>
             <span>/</span>
@@ -175,11 +175,11 @@ export default function Library() {
               <span>{tx('المكتبة الكاشفية الرقمية', 'Maktabah Kashifiyyah digital library')}</span>
             </div>
 
-            <h1 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-semibold text-paper-white tracking-tight">
+            <h1 className="font-serif text-2xl sm:text-4xl lg:text-5xl font-semibold text-paper-white tracking-tight">
               {tx('المكتبة الإسلامية الرقمية', 'Digital Islamic Library')}
             </h1>
             <p className="font-serif text-sm sm:text-base text-dark-text-primary/80 mt-2 leading-relaxed">
-              {tx('ابحث، صفِّ، وافتح كتب المكتبة الشاملة مباشرة عبر Google Drive على الهاتف أو الحاسوب.', 'Search, filter, and open Al-Maktaba al-Shamela books directly from Google Drive on mobile or desktop.')}
+              {tx('ابحث، صفِّ، واقرأ كتب المكتبة الشاملة التراثية مع القاموس الفوري (عربي - تاميل - المعجم الوسيط) على الهاتف أو الحاسوب.', "Search, filter, and read Al-Maktaba al-Shamela books with instant Tamil & Al-Mu'jam al-Waseet dictionary lookup on mobile or desktop.")}
             </p>
           </div>
 
@@ -231,8 +231,8 @@ export default function Library() {
       </section>
 
       {/* 2. Book Listing Grid (6 Columns on Large Screens) */}
-      <section className="w-full py-12">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <section className="w-full py-8 sm:py-12">
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-5 sm:space-y-6">
           
           {!isSupabaseConfigured && (
             <div className="p-4 rounded-[12px] border border-brass-gold-500/40 bg-gold-wash-100 text-xs text-ink-text-primary">
@@ -258,7 +258,7 @@ export default function Library() {
 
           {/* Empty State */}
           {!loading && books.length === 0 && (
-            <div className="p-16 text-center rounded-[14px] bg-paper-white border border-sand-border max-w-md mx-auto my-12 space-y-3">
+            <div className="p-8 sm:p-16 text-center rounded-[14px] bg-paper-white border border-sand-border max-w-md mx-auto my-8 sm:my-12 space-y-3">
               <Icon name="search_off" className="text-4xl text-ink-text-muted mx-auto" />
               <h3 className="font-serif text-lg font-semibold text-ink-green-900">
                 {tx('لا توجد كتب مطابقة.', 'No matching books found.')}
@@ -277,7 +277,7 @@ export default function Library() {
           )}
 
           {/* Dense 6-Column Responsive Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4 lg:gap-5">
             {books.map((book) => (
               <BookCard key={book.id} book={book} />
             ))}

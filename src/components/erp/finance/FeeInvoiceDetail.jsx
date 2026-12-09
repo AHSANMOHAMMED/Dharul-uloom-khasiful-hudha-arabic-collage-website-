@@ -9,6 +9,7 @@ import FeeChargeForm from './FeeChargeForm';
 import { printFeeInvoice } from './feePrint';
 import { openReceiptPdf, printReceiptById } from './receiptActions';
 import { flushOutbound } from '../../../lib/notifyApi';
+import { editFeeInvoice } from '../../../lib/paymentsApi';
 
 const MANUAL_METHODS = ['cash', 'bank_transfer', 'cheque', 'online', 'other'];
 
@@ -80,11 +81,82 @@ function PaymentForm({ invoice, onDone, onCancel }) {
   );
 }
 
+function EditInvoiceForm({ invoice, onDone, onCancel }) {
+  const { t } = useLang();
+  const [dueDate, setDueDate] = useState(invoice.due_date || today());
+  const [notes, setNotes] = useState(invoice.notes || '');
+  const [delta, setDelta] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const deltaNum = delta === '' ? 0 : num(delta);
+  const newTotal = num(invoice.total_due) + deltaNum;
+  const tooLow = newTotal < num(invoice.paid_amount) - 0.001;
+  const needsReason = Math.abs(deltaNum) > 0.001;
+  const valid = !tooLow && (!needsReason || reason.trim().length > 0);
+
+  const submit = async () => {
+    setBusy(true);
+    const ok = await runAction(
+      () =>
+        editFeeInvoice({
+          feeId: invoice.id,
+          dueDate,
+          notes,
+          adjustmentAmount: needsReason ? deltaNum : null,
+          adjustmentReason: needsReason ? reason.trim() : null,
+        }),
+      t('Invoice updated', 'تم تحديث الفاتورة'),
+    );
+    setBusy(false);
+    if (ok) onDone();
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-gray-800 p-4 bg-gray-900/40">
+      <h4 className="text-sm font-semibold text-white">{t('Edit monthly invoice', 'تعديل الفاتورة الشهرية')}</h4>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label={t('Due date', 'تاريخ الاستحقاق')}>
+          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        </Field>
+        <Field
+          label={t('Amount adjustment (+/-)', 'تعديل المبلغ (+/-)')}
+          hint={`${t('Current total', 'الإجمالي الحالي')}: ${formatMoney(invoice.total_due)}`}
+        >
+          <Input type="number" step="0.01" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="0.00" />
+        </Field>
+      </div>
+      {needsReason && (
+        <Field label={t('Adjustment reason (required)', 'سبب التعديل (مطلوب)')}>
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('e.g. Revised monthly fee rate', 'مثال: تعديل قيمة الرسوم الشهرية')} />
+        </Field>
+      )}
+      <Field label={t('Notes', 'ملاحظات')}>
+        <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </Field>
+      {tooLow && (
+        <p className="text-xs text-red-400">
+          {t('Adjusted total cannot be less than already paid.', 'لا يمكن أن يقل الإجمالي المعدل عن المبلغ المدفوع.')}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>
+          {t('Cancel', 'إلغاء')}
+        </Button>
+        <Button onClick={submit} disabled={!valid || busy}>
+          {busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save changes', 'حفظ التغييرات')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChanged }) {
   const { t } = useLang();
-  const { isFinanceStaff, isAccountant, isPrincipal, user } = useAuth();
+  const { isFinanceStaff, isFeeStaff, isAccountant, isPrincipal, user } = useAuth();
+  const canManageFees = Boolean(isFeeStaff ?? isFinanceStaff);
   const org = useOrg(user?.orgId);
-  const [mode, setMode] = useState(null); // 'pay' | 'charge' | 'waive' | 'cancel'
+  const [mode, setMode] = useState(null); // 'pay' | 'edit' | 'charge' | 'waive' | 'cancel'
   const [reversing, setReversing] = useState(null);
   const [waiveAmount, setWaiveAmount] = useState('');
 
@@ -216,12 +288,17 @@ export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChange
                 <Button variant="secondary" size="sm" onClick={() => printFeeInvoice({ org, invoice, student, lines, payments })}>
                   {t('Print invoice', 'طباعة الفاتورة')}
                 </Button>
-                {open && isFinanceStaff && balance > 0 && (
+                {open && canManageFees && balance > 0 && (
                   <Button size="sm" onClick={() => setMode('pay')}>
                     {t('Record payment', 'تسجيل دفعة')}
                   </Button>
                 )}
-                {open && isFinanceStaff && (
+                {open && canManageFees && (
+                  <Button size="sm" variant="secondary" onClick={() => setMode('edit')}>
+                    {t('Edit invoice', 'تعديل الفاتورة')}
+                  </Button>
+                )}
+                {open && canManageFees && (
                   <Button size="sm" variant="secondary" onClick={() => setMode('charge')}>
                     {t('Add charge', 'إضافة رسم')}
                   </Button>
@@ -241,7 +318,7 @@ export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChange
                     {t('Write off', 'شطب')}
                   </Button>
                 )}
-                {open && isFinanceStaff && (
+                {open && canManageFees && (
                   <Button
                     size="sm"
                     variant="danger"
@@ -264,6 +341,9 @@ export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChange
                     refresh();
                   }}
                 />
+              )}
+              {mode === 'edit' && (
+                <EditInvoiceForm invoice={invoice} onCancel={() => setMode(null)} onDone={refresh} />
               )}
               {mode === 'charge' && (
                 <FeeChargeForm studentId={invoice.student_id} month={invoice.month} onCancel={() => setMode(null)} onDone={refresh} />

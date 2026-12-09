@@ -2,14 +2,30 @@ import { useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, Field, Input, Modal, PageHeader, Select, Stat, Table, useAsync, useLang } from '../ui';
 import { formatDate, formatMoney, rpc } from '../../../lib/erp/rpc';
-import { updatePlatformOrg } from '../../../lib/platformApi';
+import { updatePlatformOrg, setOrgBundle } from '../../../lib/platformApi';
+import { getOrganizationById } from '../../../lib/orgApi';
+import {
+  DEFAULT_TENANT_BUNDLES,
+  TENANT_MODULE_BUNDLES,
+  bundlesToFeatureMap,
+  codeFromName,
+  featureMapToBundles,
+  slugifyCollegeName,
+} from '../../../lib/tenant';
+import { TENANT_COLOR_PRESETS } from '../../../lib/roleTheme';
 import { OrgAdminsDialog, OrgDetailsDialog } from '../../platform/PlatformOps';
 import { setActingOrg } from '../../../lib/erp/governanceApi';
 import { useAction } from './hooks';
 
 const PLANS = ['free', 'standard', 'premium', 'enterprise'];
 const STATUSES = ['trial', 'active', 'suspended', 'archived'];
-const EMPTY = { slug: '', name_en: '', name_ar: '', code: '', admin_email: '', plan: 'standard', max_students: '' };
+const EMPTY_BRANDING = { primaryColor: '#0B3B2E', accentColor: '#C29A3A', tagline_en: '', tagline_ar: '', logoUrl: '' };
+const EMPTY = {
+  slug: '', name_en: '', name_ar: '', code: '', admin_email: '', plan: 'standard', max_students: '',
+  slugTouched: false, codeTouched: false,
+  branding: { ...EMPTY_BRANDING },
+  bundles: { ...DEFAULT_TENANT_BUNDLES },
+};
 
 export default function PlatformPanel() {
   const { t } = useLang();
@@ -18,6 +34,7 @@ export default function PlatformPanel() {
   const [create, setCreate] = useState(null);
   const [created, setCreated] = useState(null);
   const [edit, setEdit] = useState(null);
+  const [bundleEdit, setBundleEdit] = useState(null);
   const [details, setDetails] = useState(null);
   const [admins, setAdmins] = useState(null);
   const statusLabel = (s) => ({
@@ -45,14 +62,38 @@ export default function PlatformPanel() {
       return;
     }
     const res = await run(() => rpc('create_organization', {
-      p_slug: slug, p_name_en: create.name_en.trim(), p_code: create.code.trim().toUpperCase(), p_admin_email: create.admin_email.trim().toLowerCase(),
-      p_name_ar: create.name_ar.trim() || null, p_plan: create.plan, p_max_students: create.max_students ? Number(create.max_students) : null,
+      p_slug: slug,
+      p_name_en: create.name_en.trim(),
+      p_code: create.code.trim().toUpperCase(),
+      p_admin_email: create.admin_email.trim().toLowerCase(),
+      p_name_ar: create.name_ar.trim() || null,
+      p_plan: create.plan,
+      p_max_students: create.max_students ? Number(create.max_students) : null,
+      p_branding: create.branding || {},
+      p_features: bundlesToFeatureMap(create.bundles),
     }), t('Organization created', 'تم إنشاء المؤسسة'));
     if (res.ok) {
-      setCreated({ ...res.data, admin_email: create.admin_email.trim().toLowerCase() });
+      setCreated({ ...res.data, admin_email: create.admin_email.trim().toLowerCase(), bundles: create.bundles });
       setCreate(null);
       reload();
     }
+  };
+  const openBundleEditor = async (o) => {
+    const org = await getOrganizationById(o.org_id);
+    setBundleEdit({
+      org_id: o.org_id,
+      name_en: o.name_en,
+      branding: { ...EMPTY_BRANDING, ...(org?.branding || {}) },
+      bundles: featureMapToBundles(org?.settings?.features || {}),
+    });
+  };
+  const saveBundleEdit = async () => {
+    if (!bundleEdit) return;
+    const res = await run(
+      () => setOrgBundle(bundleEdit.org_id, bundleEdit.branding, bundlesToFeatureMap(bundleEdit.bundles)),
+      t('Branding & modules updated', 'تم تحديث الهوية والوحدات'),
+    );
+    if (res.ok) { setBundleEdit(null); reload(); }
   };
   const setStatus = async (o, status) => {
     if (status === o.status) return;
@@ -118,6 +159,7 @@ export default function PlatformPanel() {
                 { key: 'act', label: '', render: (o) => (
                   <div className="flex flex-wrap gap-1 justify-end">
                     <Button size="sm" disabled={busy} onClick={() => manage(o)}>{t('Manage this institution', 'إدارة هذه المؤسسة')}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => openBundleEditor(o)}>{t('Modules & Branding', 'الوحدات والهوية')}</Button>
                     <Button size="sm" variant="secondary" onClick={() => setEdit({ org_id: o.org_id, name_en: o.name_en, plan: o.plan, max_students: o.max_students ?? '' })}>{t('Plan', 'الخطة')}</Button>
                     <Button size="sm" variant="secondary" onClick={() => setDetails(o)}>{t('Details', 'التفاصيل')}</Button>
                     <Button size="sm" variant="secondary" onClick={() => setAdmins(o)}>{t('Admins', 'المسؤولون')}</Button>
@@ -132,14 +174,121 @@ export default function PlatformPanel() {
         footer={<><Button variant="ghost" onClick={() => setCreate(null)}>{t('Cancel', 'إلغاء')}</Button>
           <Button disabled={busy || !create?.slug || !create?.name_en || !create?.code || !create?.admin_email} onClick={submit}>{t('Create', 'إنشاء')}</Button></>}>
         {create && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label={t('Slug (URL id)', 'المعرف')} hint={`${t('e.g.', 'مثال:')} al-noor-college`}><Input value={create.slug} onChange={(e) => setCreate({ ...create, slug: e.target.value })} /></Field>
-            <Field label={t('Short code', 'الرمز المختصر')} hint={t('Used in document numbers', 'يستخدم في أرقام المستندات')}><Input value={create.code} maxLength={6} onChange={(e) => setCreate({ ...create, code: e.target.value })} /></Field>
-            <Field label={t('Name (English)', 'الاسم (إنجليزي)')}><Input value={create.name_en} onChange={(e) => setCreate({ ...create, name_en: e.target.value })} /></Field>
-            <Field label={t('Name (Arabic)', 'الاسم (عربي)')}><Input dir="rtl" value={create.name_ar} onChange={(e) => setCreate({ ...create, name_ar: e.target.value })} /></Field>
-            <div className="sm:col-span-2"><Field label={t('Admin e-mail', 'بريد المسؤول')}><Input type="email" value={create.admin_email} onChange={(e) => setCreate({ ...create, admin_email: e.target.value })} /></Field></div>
-            <Field label={t('Plan', 'الخطة')}><Select value={create.plan} onChange={(e) => setCreate({ ...create, plan: e.target.value })} options={PLANS.map((p) => ({ value: p, label: planLabel(p) }))} /></Field>
-            <Field label={t('Max students', 'الحد الأقصى للطلاب')} hint={t('Blank = unlimited', 'فارغ = غير محدود')}><Input type="number" min="1" value={create.max_students} onChange={(e) => setCreate({ ...create, max_students: e.target.value })} /></Field>
+          <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={t('Name (English)', 'الاسم (إنجليزي)')}>
+                <Input
+                  value={create.name_en}
+                  onChange={(e) => {
+                    const name_en = e.target.value;
+                    setCreate((prev) => ({
+                      ...prev,
+                      name_en,
+                      slug: prev.slugTouched ? prev.slug : slugifyCollegeName(name_en),
+                      code: prev.codeTouched ? prev.code : codeFromName(name_en),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label={t('Name (Arabic)', 'الاسم (عربي)')}>
+                <Input dir="rtl" value={create.name_ar} onChange={(e) => setCreate({ ...create, name_ar: e.target.value })} />
+              </Field>
+              <Field label={t('Slug (URL id)', 'المعرف')} hint={`${t('e.g.', 'مثال:')} al-noor-college`}>
+                <Input value={create.slug} onChange={(e) => setCreate({ ...create, slug: e.target.value, slugTouched: true })} />
+              </Field>
+              <Field label={t('Short code', 'الرمز المختصر')} hint={t('Used in document numbers', 'يستخدم في أرقام المستندات')}>
+                <Input value={create.code} maxLength={6} onChange={(e) => setCreate({ ...create, code: e.target.value, codeTouched: true })} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Field label={t('Admin e-mail', 'بريد المسؤول')}>
+                  <Input type="email" value={create.admin_email} onChange={(e) => setCreate({ ...create, admin_email: e.target.value })} />
+                </Field>
+              </div>
+              <Field label={t('Plan', 'الخطة')}>
+                <Select value={create.plan} onChange={(e) => setCreate({ ...create, plan: e.target.value })} options={PLANS.map((p) => ({ value: p, label: planLabel(p) }))} />
+              </Field>
+              <Field label={t('Max students', 'الحد الأقصى للطلاب')} hint={t('Blank = unlimited', 'فارغ = غير محدود')}>
+                <Input type="number" min="1" value={create.max_students} onChange={(e) => setCreate({ ...create, max_students: e.target.value })} />
+              </Field>
+            </div>
+
+            <div className="rounded-xl border border-sand-border bg-parchment-50 p-3 space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-ink-green-900">
+                {t('College Branding', 'الهوية البصرية للكلية')}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {TENANT_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => setCreate({ ...create, branding: { ...create.branding, primaryColor: preset.primary, accentColor: preset.accent } })}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-sand-border bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
+                  >
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: preset.primary }} />
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  <span>{t('Primary color', 'اللون الأساسي')}</span>
+                  <input
+                    type="color"
+                    value={create.branding.primaryColor}
+                    onChange={(e) => setCreate({ ...create, branding: { ...create.branding, primaryColor: e.target.value } })}
+                    className="h-7 w-7 rounded border border-sand-border cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px]">{create.branding.primaryColor}</span>
+                </label>
+                <Field label={t('Logo URL (optional)', 'رابط الشعار (اختياري)')}>
+                  <Input value={create.branding.logoUrl} onChange={(e) => setCreate({ ...create, branding: { ...create.branding, logoUrl: e.target.value } })} placeholder="https://..." />
+                </Field>
+                <Field label={t('Tagline (EN)', 'الشعار (إنجليزي)')}>
+                  <Input value={create.branding.tagline_en} onChange={(e) => setCreate({ ...create, branding: { ...create.branding, tagline_en: e.target.value } })} />
+                </Field>
+                <Field label={t('Tagline (AR)', 'الشعار (عربي)')}>
+                  <Input dir="rtl" value={create.branding.tagline_ar} onChange={(e) => setCreate({ ...create, branding: { ...create.branding, tagline_ar: e.target.value } })} />
+                </Field>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-sand-border bg-parchment-50 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-ink-green-900">
+                  {t('Enabled Module Bundles', 'حزم الوحدات المفعّلة')}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" className="rounded-lg border border-sand-border bg-white px-2 py-0.5 text-[11px] font-semibold" onClick={() => setCreate({ ...create, bundles: { ...DEFAULT_TENANT_BUNDLES } })}>
+                    {t('All on', 'الكل')}
+                  </button>
+                  <button type="button" className="rounded-lg border border-sand-border bg-white px-2 py-0.5 text-[11px] font-semibold" onClick={() => setCreate({ ...create, bundles: { erp: true, hr: false, crm: false, academics: true, library: true, finance: false, communications: true } })}>
+                    {t('Academics + Maktaba', 'أكاديمي + مكتبة')}
+                  </button>
+                  <button type="button" className="rounded-lg border border-sand-border bg-white px-2 py-0.5 text-[11px] font-semibold" onClick={() => setCreate({ ...create, bundles: { erp: false, hr: false, crm: false, academics: false, library: true, finance: false, communications: false } })}>
+                    {t('Maktaba Only', 'المكتبة فقط')}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {TENANT_MODULE_BUNDLES.map((b) => {
+                  const checked = create.bundles[b.id] !== false;
+                  return (
+                    <label key={b.id} className={`flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer transition ${checked ? 'border-emerald-700/40 bg-white' : 'border-sand-border bg-white/50 opacity-70'}`}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => setCreate({ ...create, bundles: { ...create.bundles, [b.id]: e.target.checked } })}
+                        className="mt-0.5 h-4 w-4 accent-emerald-700"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-ink-green-900">{t(b.label_en, b.label_ar)}</div>
+                        <div className="text-[11px] text-ink-text-muted">{t(b.description_en, b.description_ar)}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
       </Modal>
@@ -149,6 +298,53 @@ export default function PlatformPanel() {
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('Plan', 'الخطة')}><Select value={edit.plan} onChange={(e) => setEdit({ ...edit, plan: e.target.value })} options={PLANS.map((p) => ({ value: p, label: planLabel(p) }))} /></Field>
             <Field label={t('Max students', 'الحد الأقصى للطلاب')}><Input type="number" min="1" value={edit.max_students} onChange={(e) => setEdit({ ...edit, max_students: e.target.value })} /></Field>
+          </div>
+        )}
+      </Modal>
+      <Modal open={Boolean(bundleEdit)} title={`${t('Modules & Branding', 'الوحدات والهوية')} · ${bundleEdit?.name_en || ''}`} onClose={() => setBundleEdit(null)}
+        footer={<><Button variant="ghost" onClick={() => setBundleEdit(null)}>{t('Cancel', 'إلغاء')}</Button><Button disabled={busy} onClick={saveBundleEdit}>{t('Save', 'حفظ')}</Button></>}>
+        {bundleEdit && (
+          <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <span>{t('Primary color', 'اللون الأساسي')}</span>
+                <input
+                  type="color"
+                  value={bundleEdit.branding.primaryColor || '#0B3B2E'}
+                  onChange={(e) => setBundleEdit({ ...bundleEdit, branding: { ...bundleEdit.branding, primaryColor: e.target.value } })}
+                  className="h-7 w-7 rounded border border-sand-border cursor-pointer"
+                />
+                <span className="font-mono text-[11px]">{bundleEdit.branding.primaryColor}</span>
+              </label>
+              <Field label={t('Logo URL', 'رابط الشعار')}>
+                <Input value={bundleEdit.branding.logoUrl || ''} onChange={(e) => setBundleEdit({ ...bundleEdit, branding: { ...bundleEdit.branding, logoUrl: e.target.value } })} />
+              </Field>
+              <Field label={t('Tagline (EN)', 'الشعار (إنجليزي)')}>
+                <Input value={bundleEdit.branding.tagline_en || ''} onChange={(e) => setBundleEdit({ ...bundleEdit, branding: { ...bundleEdit.branding, tagline_en: e.target.value } })} />
+              </Field>
+              <Field label={t('Tagline (AR)', 'الشعار (عربي)')}>
+                <Input dir="rtl" value={bundleEdit.branding.tagline_ar || ''} onChange={(e) => setBundleEdit({ ...bundleEdit, branding: { ...bundleEdit.branding, tagline_ar: e.target.value } })} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {TENANT_MODULE_BUNDLES.map((b) => {
+                const checked = bundleEdit.bundles[b.id] !== false;
+                return (
+                  <label key={b.id} className={`flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer ${checked ? 'border-emerald-700/40 bg-white' : 'border-sand-border bg-parchment-50 opacity-70'}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => setBundleEdit({ ...bundleEdit, bundles: { ...bundleEdit.bundles, [b.id]: e.target.checked } })}
+                      className="mt-0.5 h-4 w-4 accent-emerald-700"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold">{t(b.label_en, b.label_ar)}</div>
+                      <div className="text-[11px] text-ink-text-muted">{t(b.description_en, b.description_ar)}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
           </div>
         )}
       </Modal>

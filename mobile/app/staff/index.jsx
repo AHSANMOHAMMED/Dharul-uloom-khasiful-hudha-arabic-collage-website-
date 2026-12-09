@@ -111,9 +111,23 @@ export default function StaffHome() {
       {caps.canViewAnalytics ? (
         <ListItem icon="bar-chart-outline" iconColor={colors.info} title={t('analytics.title')} subtitle={t('analytics.tileHint')} onPress={() => router.push('/analytics')} />
       ) : null}
-      {caps.isFinanceStaff ? (
+      {caps.isFinanceStaff || profile?.account_type === 'staff' ? (
         <ListItem icon="cash-outline" iconColor={colors.gold} title={t('counter.title')} subtitle={t('counter.tileHint')} onPress={() => router.push('/receive-payment')} />
       ) : null}
+      <ListItem
+        icon="library-outline"
+        iconColor={colors.primary}
+        title={t('nav.library') || 'Maktaba / Library'}
+        subtitle="Shamela R2 reader & Arabic-Tamil word lookup"
+        onPress={() => router.push('/library')}
+      />
+      <ListItem
+        icon="language-outline"
+        iconColor={colors.gold}
+        title={t('dict.title') || 'Arabic-Tamil Dictionary'}
+        subtitle="Al-Mu'jam al-Waseet & Tamil meanings"
+        onPress={() => router.push('/dictionary')}
+      />
       <ListItem
         icon="checkbox-outline"
         iconColor={colors.info}

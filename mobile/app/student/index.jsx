@@ -93,6 +93,22 @@ export default function StudentHome() {
         />
       ))}
 
+      <SectionHeader title={t('nav.library') || 'Maktaba & Dictionary'} />
+      <ListItem
+        icon="library-outline"
+        iconColor={colors.primary}
+        title={t('nav.library') || 'Maktaba / Digital Library'}
+        subtitle="Read Shamela books & tap words for instant meaning"
+        onPress={() => router.push('/library')}
+      />
+      <ListItem
+        icon="language-outline"
+        iconColor={colors.gold}
+        title={t('dict.title') || 'Arabic-Tamil Dictionary'}
+        subtitle="Instant Tamil & Al-Mu'jam al-Waseet lookup"
+        onPress={() => router.push('/dictionary')}
+      />
+
       <SectionHeader title={t('home.announcements')} actionLabel={t('common.viewAll')} onAction={() => router.push('/announcements')} />
       {d && !d.announcements.length ? <EmptyState message={t('home.noAnnouncements')} icon="megaphone-outline" /> : null}
       {(d?.announcements || []).map((a) => (

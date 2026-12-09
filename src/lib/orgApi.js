@@ -3,9 +3,28 @@ import { TtlCache, withRetry } from './resilience';
 
 const orgCache = new TtlCache({ maxEntries: 20, defaultTtlMs: 120_000 });
 
-/** Single-college default org; foundation for multi-tenant SaaS. */
-export async function getDefaultOrganization() {
+/** Fetch a specific organization by UUID, or fall back to default org. */
+export async function getOrganizationById(orgId) {
+  if (!isSupabaseConfigured || !orgId) return null;
+  return orgCache.getOrLoad(`org:${orgId}`, async () => {
+    const { data, error } = await withRetry(() =>
+      supabase.from('organizations').select('*').eq('id', orgId).maybeSingle(),
+    );
+    if (error) {
+      console.error('[orgApi] getOrganizationById', error);
+      return null;
+    }
+    return data;
+  });
+}
+
+/** Single-college default org; resolves by orgId when provided for multi-tenant admins. */
+export async function getDefaultOrganization(orgId = null) {
   if (!isSupabaseConfigured) return null;
+  if (orgId) {
+    const byId = await getOrganizationById(orgId);
+    if (byId) return byId;
+  }
   return orgCache.getOrLoad('default_org', async () => {
     const { data, error } = await withRetry(() =>
       supabase.from('organizations').select('*').eq('slug', 'kashiful-hudha').maybeSingle(),

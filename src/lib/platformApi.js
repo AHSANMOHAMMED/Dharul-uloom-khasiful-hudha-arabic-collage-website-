@@ -16,6 +16,9 @@ export const FEATURE_META = [
   { key: 'staff_portal', group: 'access', label: ['Staff portal', 'بوابة الموظفين'] },
   { key: 'mobile_app', group: 'access', label: ['Mobile app access', 'تطبيق الجوال'] },
   { key: 'messaging', group: 'access', label: ['In-app messaging', 'الرسائل'] },
+  { key: 'tasks', group: 'access', label: ['Workspace task board', 'لوحة المهام'] },
+  { key: 'self_service', group: 'access', label: ['Employee self-service', 'الخدمة الذاتية'] },
+  { key: 'duties', group: 'access', label: ['Assigned duties', 'المسؤوليات'] },
   { key: 'payments', group: 'finance', label: ['Online payments (PayHere)', 'الدفع الإلكتروني'] },
   { key: 'erp', group: 'erp', label: ['Campus ERP (master)', 'نظام الإدارة'] },
   { key: 'erp_dashboard', group: 'erp', label: ['ERP overview', 'نظرة عامة'] },
@@ -26,7 +29,10 @@ export const FEATURE_META = [
   { key: 'erp_tasks', group: 'erp', label: ['Task board', 'المهام'] },
   { key: 'erp_students', group: 'erp', label: ['Students', 'الطلاب'] },
   { key: 'erp_academics', group: 'erp', label: ['Academics & exams', 'الأكاديميات'] },
+  { key: 'erp_admissions', group: 'erp', label: ['Admissions inquiries', 'طلبات القبول'] },
   { key: 'erp_crm', group: 'erp', label: ['Admissions CRM', 'إدارة القبول'] },
+  { key: 'erp_library', group: 'erp', label: ['Maktaba ERP module', 'إدارة المكتبة'] },
+  { key: 'erp_inventory', group: 'erp', label: ['Meals & store inventory', 'الوجبات والمخزن'] },
   { key: 'erp_fees', group: 'erp', label: ['Student fees', 'الرسوم'] },
   { key: 'erp_accounting', group: 'erp', label: ['Accounting', 'المحاسبة'] },
   { key: 'erp_cheques', group: 'erp', label: ['Cheques', 'الشيكات'] },
@@ -76,8 +82,54 @@ export const ERP_MODULE_FEATURES = {
   activities: 'erp_activities',
   mashoora: 'erp_mashoora',
   pettycash: 'erp_pettycash',
+  inventory: 'erp_inventory',
   audit: 'erp_audit',
   platform: null, // always for super admin
+};
+
+/** Map portal & admin tab ids → feature keys for role-based navigation enforcement */
+export const PORTAL_TAB_FEATURES = {
+  // Finance
+  today: 'erp_fees',
+  fees: 'erp_fees',
+  financehub: 'erp_finance_hub',
+  bankrecon: 'erp_accounting',
+  accounting: 'erp_accounting',
+  cheques: 'erp_cheques',
+  donations: 'erp_donations',
+  expenses: 'erp_expenses',
+  payroll: 'erp_payroll',
+  pettycash: 'erp_pettycash',
+  // HR & People
+  hrm: 'erp_hr',
+  staff: 'erp_hr',
+  leave: 'self_service',
+  // Students, Academics, Admissions
+  students: 'erp_students',
+  academics: 'erp_academics',
+  lms: 'erp_academics',
+  attendance: 'erp_academics',
+  results: 'erp_academics',
+  admissions: 'erp_admissions',
+  crm: 'erp_crm',
+  // Campus & Governance
+  hostel: 'erp_hostel',
+  inventory: 'erp_inventory',
+  welfare: 'erp_welfare',
+  certificates: 'erp_certificates',
+  documents: 'erp_documents',
+  mashoora: 'erp_mashoora',
+  tasks: 'erp_tasks',
+  duties: 'erp_duties',
+  // Insights & Comms
+  reports: 'erp_reports',
+  analytics: 'erp_analytics',
+  audit: 'erp_audit',
+  imports: 'erp_import',
+  messages: 'messaging',
+  query: 'messaging',
+  library: 'library',
+  self: 'self_service',
 };
 
 export function isFeatureOn(features, key) {
@@ -164,6 +216,13 @@ export async function platformUserAction(action, userId, extra = {}) {
 
 export async function updatePlatformOrg(orgId, patch) {
   return unwrap('platform_update_org', await supabase.rpc('platform_update_org', { p_org: orgId, p_patch: patch }));
+}
+export async function setOrgBundle(orgId, branding = null, features = null) {
+  return unwrap('platform_set_org_bundle', await supabase.rpc('platform_set_org_bundle', {
+    p_org: orgId,
+    p_branding: branding,
+    p_features: features,
+  }));
 }
 export async function fetchOrgInvitations(orgId) {
   return unwrap('platform_org_invitations', await supabase.rpc('platform_org_invitations', { p_org: orgId }));

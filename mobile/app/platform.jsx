@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../lib/auth';
 import { supabase, WEB_URL } from '../lib/supabase';
 import { useI18n } from '../lib/i18n';
+import { useResponsive } from '../lib/responsive';
 import { colors } from '../lib/theme';
 import { Button, Card, EmptyState, ErrorBanner, Loading, Screen, SectionHeader } from '../components';
 
@@ -25,15 +27,26 @@ const ACL_FEATURE_KEYS = [
 ];
 
 const SECTIONS = [
-  { id: 'home', label: 'Overview' },
-  { id: 'features', label: 'Features' },
-  { id: 'acl', label: 'ACL' },
-  { id: 'users', label: 'Users' },
-  { id: 'communities', label: 'Communities' },
-  { id: 'broadcast', label: 'Broadcast' },
-  { id: 'finance', label: 'Finance' },
-  { id: 'health', label: 'Health' },
-  { id: 'audit', label: 'Audit' },
+  { id: 'home', label: 'Overview', icon: 'grid-outline' },
+  { id: 'colleges', label: 'Colleges', icon: 'business-outline' },
+  { id: 'features', label: 'Features', icon: 'toggle-outline' },
+  { id: 'acl', label: 'ACL', icon: 'shield-checkmark-outline' },
+  { id: 'users', label: 'Users', icon: 'people-outline' },
+  { id: 'communities', label: 'Communities', icon: 'chatbubbles-outline' },
+  { id: 'broadcast', label: 'Broadcast', icon: 'megaphone-outline' },
+  { id: 'finance', label: 'Finance', icon: 'cash-outline' },
+  { id: 'health', label: 'Health', icon: 'pulse-outline' },
+  { id: 'audit', label: 'Audit', icon: 'list-outline' },
+];
+
+const TENANT_MODULES = [
+  { key: 'erp', label: 'Core ERP & HR' },
+  { key: 'erp_fees', label: 'Fees & Finance' },
+  { key: 'erp_crm', label: 'CRM & Admissions' },
+  { key: 'student_portal', label: 'Student / Academics' },
+  { key: 'library', label: 'Maktaba / Library' },
+  { key: 'messaging', label: 'Messaging' },
+  { key: 'mobile_app', label: 'Mobile App' },
 ];
 
 const inputStyle = {
@@ -48,6 +61,7 @@ const inputStyle = {
 export default function PlatformScreen() {
   const { profile, signOut } = useAuth();
   const { t } = useI18n();
+  const { isTablet } = useResponsive();
   const [section, setSection] = useState('home');
   const [controls, setControls] = useState(null);
   const [users, setUsers] = useState([]);
@@ -69,6 +83,21 @@ export default function PlatformScreen() {
   const [bcTitle, setBcTitle] = useState('');
   const [bcMessage, setBcMessage] = useState('');
   const [bcAudience, setBcAudience] = useState('admins');
+
+  // Multi-tenant college creator state
+  const [newCollegeName, setNewCollegeName] = useState('');
+  const [newCollegeAr, setNewCollegeAr] = useState('');
+  const [newCollegeShort, setNewCollegeShort] = useState('');
+  const [newCollegeSlug, setNewCollegeSlug] = useState('');
+  const [newCollegeModules, setNewCollegeModules] = useState({
+    erp: true,
+    erp_fees: true,
+    erp_crm: true,
+    student_portal: true,
+    library: true,
+    messaging: true,
+    mobile_app: true,
+  });
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -336,14 +365,57 @@ export default function PlatformScreen() {
     }
   };
 
+  const createCollege = async () => {
+    const nameEn = newCollegeName.trim();
+    const slug = (newCollegeSlug.trim() || nameEn.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+    if (!nameEn || !slug) {
+      setError('Enter a college name and slug.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const { data: created, error: err } = await supabase
+        .from('organizations')
+        .insert({
+          name_en: nameEn,
+          name_ar: newCollegeAr.trim() || null,
+          short_name: newCollegeShort.trim() || nameEn.slice(0, 16),
+          slug,
+          status: 'active',
+          enabled_modules: newCollegeModules,
+        })
+        .select('id')
+        .single();
+      if (err) throw err;
+      setNewCollegeName('');
+      setNewCollegeAr('');
+      setNewCollegeShort('');
+      setNewCollegeSlug('');
+      if (created?.id) {
+        setOrgId(created.id);
+        try { await supabase.rpc('set_acting_org', { p_org: created.id }); } catch { /* ignore */ }
+      }
+      await load();
+      Alert.alert(t('common.success'), `Created college tenant: ${nameEn}`);
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-        <Text style={{ fontSize: 22, fontWeight: '700', color: colors.primaryDark }}>
-          {t('role.super_admin')}
-        </Text>
+      <ScrollView contentContainerStyle={{ padding: isTablet ? 20 : 16, gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Ionicons name="shield-checkmark" size={26} color={colors.primaryDark} />
+          <Text style={{ fontSize: 22, fontWeight: '700', color: colors.primaryDark }}>
+            {t('role.super_admin')}
+          </Text>
+        </View>
         <Text style={{ color: colors.muted }}>
-          Control plane — features, ACL, users, communities, broadcast, finance jobs, health & audit.
+          Control plane — multi-tenant colleges, features, ACL, users, communities, broadcast, finance jobs, health & audit.
         </Text>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -351,6 +423,7 @@ export default function PlatformScreen() {
             <Button
               key={s.id}
               title={s.label}
+              icon={s.icon}
               small
               variant={section === s.id ? undefined : 'muted'}
               onPress={() => setSection(s.id)}
@@ -402,6 +475,50 @@ export default function PlatformScreen() {
               )}
             </Card>
           </>
+        )}
+
+        {section === 'colleges' && (
+          <Card accent={colors.gold}>
+            <SectionHeader title="Create Multi-Tenant College" />
+            <TextInput
+              style={inputStyle}
+              value={newCollegeName}
+              onChangeText={setNewCollegeName}
+              placeholder="College Name (English) *"
+            />
+            <TextInput
+              style={[inputStyle, { textAlign: 'right' }]}
+              value={newCollegeAr}
+              onChangeText={setNewCollegeAr}
+              placeholder="College Name (Arabic)"
+            />
+            <TextInput
+              style={inputStyle}
+              value={newCollegeShort}
+              onChangeText={setNewCollegeShort}
+              placeholder="Short Name / Branding (e.g. KHU)"
+            />
+            <TextInput
+              style={inputStyle}
+              value={newCollegeSlug}
+              onChangeText={setNewCollegeSlug}
+              placeholder="Slug (e.g. kashiful-hudha-kandy)"
+              autoCapitalize="none"
+            />
+            <SectionHeader title="Enabled Module Bundles" />
+            {TENANT_MODULES.map((m) => (
+              <View key={m.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <Text style={{ flex: 1, fontWeight: '600', color: colors.text }}>{m.label}</Text>
+                <Switch
+                  value={Boolean(newCollegeModules[m.key])}
+                  onValueChange={(v) => setNewCollegeModules((prev) => ({ ...prev, [m.key]: v }))}
+                  trackColor={{ true: colors.primary }}
+                />
+              </View>
+            ))}
+            <View style={{ height: 10 }} />
+            <Button title="Create College Tenant" icon="business-outline" disabled={busy || !newCollegeName.trim()} onPress={createCollege} />
+          </Card>
         )}
 
         {section === 'features' && (

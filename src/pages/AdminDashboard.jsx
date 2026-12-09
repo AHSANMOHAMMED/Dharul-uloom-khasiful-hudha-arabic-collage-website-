@@ -21,9 +21,13 @@ import RoleSwitcher from '../components/RoleSwitcher';
 import Icon from '../components/Icon';
 import { ErpEmbedProvider } from '../context/ErpEmbedContext';
 import { PortalNavProvider } from '../context/PortalNavContext';
+import { useFeatures } from '../context/FeatureFlagsContext';
+import { useTenant } from '../context/TenantContext';
+import { PORTAL_TAB_FEATURES } from '../lib/platformApi';
 import { ERP_QUICK_LINK } from '../lib/portalChrome';
-import { ROLE_BADGE } from '../lib/roleTheme';
+import { ROLE_BADGE, getTenantBadgeStyle } from '../lib/roleTheme';
 import { smsEncodingInfo } from '../lib/smsCost';
+import RoleFeaturesPanel from '../components/admin/RoleFeaturesPanel';
 
 // Full ERP modules — overview tiles open these (not mini previews).
 const ErpDashboard = lazy(() => import('../components/erp/campus/ErpDashboard'));
@@ -87,7 +91,7 @@ const ADMIN_TABS = [
   'fees', 'financehub', 'bankrecon', 'accounting', 'cheques', 'expenses', 'donations', 'payroll', 'pettycash',
   'hostel', 'inventory', 'welfare', 'certificates', 'documents',
   'reports', 'analytics', 'audit',
-  'imports', 'org', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
+  'imports', 'org', 'role_features', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
 ];
 
 function ErpPane({ children }) {
@@ -109,6 +113,8 @@ function ErpPane({ children }) {
 
 const AdminDashboard = () => {
   const { user, isAdmin, isSuperAdmin, loading: authLoading } = useAuth();
+  const { enabled } = useFeatures();
+  const { tenant, branding } = useTenant();
   useTranslation();
   const navigate = useNavigate();
   
@@ -454,8 +460,12 @@ const AdminDashboard = () => {
     { id: 'broadcast', label_en: 'Broadcast', label_ar: 'البث', icon: 'campaign', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'content', label_en: 'Content CMS', label_ar: 'إدارة المحتوى', icon: 'post_add', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'imports', label_en: 'Shamela Import', label_ar: 'استيراد الشاملة', icon: 'upload_file', group: 'Administration', group_ar: 'الإدارة' },
+    { id: 'role_features', label_en: 'Role Features', label_ar: 'صلاحيات الأدوار', icon: 'tune', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'org', label_en: 'Organization', label_ar: 'المؤسسة', icon: 'corporate_fare', group: 'Administration', group_ar: 'الإدارة' },
-  ];
+  ].filter((t) => {
+    const featureKey = PORTAL_TAB_FEATURES[t.id];
+    return !featureKey || enabled(featureKey);
+  });
 
   const portalNav = {
     goTab: (id) => openTab(id),
@@ -469,12 +479,13 @@ const AdminDashboard = () => {
 
   return (
     <DashboardSidebarLayout
-      title_en={user?.role === 'super_admin' ? 'Super Admin Portal' : 'Admin Portal'}
-      title_ar={user?.role === 'super_admin' ? 'بوابة المشرف العام' : 'لوحة الإدارة العامة'}
+      title_en={user?.role === 'super_admin' ? 'Super Admin Portal' : (tenant?.name_en || 'Admin Portal')}
+      title_ar={user?.role === 'super_admin' ? 'بوابة المشرف العام' : (tenant?.name_ar || 'لوحة الإدارة العامة')}
       roleBadge={{
         text_en: user?.role === 'super_admin' ? 'Super Admin' : 'Admin Console',
         text_ar: user?.role === 'super_admin' ? 'مشرف عام' : 'إدارة الكلية',
         color: ROLE_BADGE.admin,
+        style: getTenantBadgeStyle(branding),
       }}
       navItems={tabs}
       activeItem={activeTab}
@@ -482,10 +493,10 @@ const AdminDashboard = () => {
       roleSwitcher={<RoleSwitcher compact />}
       homeItem="overview"
       quickLinks={[
-        ERP_QUICK_LINK,
-        { to: '/erp?module=financehub', label_en: 'Finance Hub', label_ar: 'مركز المالية', icon: 'hub' },
-        { to: '/library-admin', label_en: 'Maktabah Admin', label_ar: 'إدارة المكتبة', icon: 'local_library' },
-        { to: '/messages', label_en: 'Messages', label_ar: 'الرسائل', icon: 'chat' },
+        ...(enabled('erp') ? [ERP_QUICK_LINK] : []),
+        ...(enabled('erp_finance_hub') ? [{ to: '/erp?module=financehub', label_en: 'Finance Hub', label_ar: 'مركز المالية', icon: 'hub' }] : []),
+        ...(enabled('library') ? [{ to: '/library-admin', label_en: 'Maktabah Admin', label_ar: 'إدارة المكتبة', icon: 'local_library' }] : []),
+        ...(enabled('messaging') ? [{ to: '/messages', label_en: 'Messages', label_ar: 'الرسائل', icon: 'chat' }] : []),
       ]}
       topActions={
         <button
@@ -664,6 +675,7 @@ const AdminDashboard = () => {
           {activeTab === 'audit' && <ErpPane><AuditLogPanel /></ErpPane>}
 
           {activeTab === 'imports' && <ImportJobsPanel />}
+          {activeTab === 'role_features' && <RoleFeaturesPanel />}
           {activeTab === 'org' && <OrgAdminPanel />}
 
           {/* Tab 1: Admissions Review */}

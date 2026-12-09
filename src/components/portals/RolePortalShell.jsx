@@ -8,6 +8,7 @@ import { ErpEmbedProvider } from '../../context/ErpEmbedContext';
 import { PortalNavProvider } from '../../context/PortalNavContext';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatures } from '../../context/FeatureFlagsContext';
+import { PORTAL_TAB_FEATURES } from '../../lib/platformApi';
 import { tx } from '../../lib/tx';
 import { useTabParam } from '../../lib/useTabParam';
 
@@ -88,7 +89,11 @@ export default function RolePortalShell({
   const { enabled } = useFeatures();
 
   const allTabs = useMemo(() => {
-    const existingIds = new Set(tabs.map((t) => t.id));
+    const visibleTabs = tabs.filter((t) => {
+      const featureKey = t.featureKey || PORTAL_TAB_FEATURES[t.id];
+      return !featureKey || enabled(featureKey);
+    });
+    const existingIds = new Set(visibleTabs.map((t) => t.id));
     const extra = [];
     if (isEmployee && !existingIds.has('tasks') && enabled('tasks')) {
       extra.push({ id: 'tasks', label_en: 'Task Board', label_ar: 'لوحة المهام', icon: 'view_kanban', group: 'Workspace', group_ar: 'المساحة', embed: TaskBoard });
@@ -102,7 +107,7 @@ export default function RolePortalShell({
     if (isApproved && !isSuperAdmin && !existingIds.has('messages') && enabled('messaging')) {
       extra.push({ id: 'messages', label_en: 'Messages', label_ar: 'الرسائل', icon: 'forum', group: 'Workspace', group_ar: 'المساحة', embed: MessagesPanel, embedProps: { embedded: true } });
     }
-    return [...tabs, ...extra];
+    return [...visibleTabs, ...extra];
   }, [tabs, isEmployee, isApproved, isSuperAdmin, enabled]);
 
   const homeId = defaultTab || allTabs[0]?.id;

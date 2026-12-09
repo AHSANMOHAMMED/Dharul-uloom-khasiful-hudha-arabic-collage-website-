@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
-import { r2BookJsonUrl } from './r2BooksApi';
+import { r2BookJsonUrl, r2BookUrl } from './r2BooksApi';
 
 const DEFAULT_PAGE_SIZE = 24;
 
@@ -34,20 +34,27 @@ export function resolveCoverUrl(coverUrl) {
 
 export async function getBookFileUrl(book) {
   if (!book) return null;
+  if (book.r2_key) return r2BookUrl(book);
   if (book.drive_preview_url) return book.drive_preview_url;
   if (book.drive_file_id) return buildDrivePreviewUrl(book.drive_file_id);
   return r2BookJsonUrl(book.shamela_id || book.id);
 }
 
 function normalizeBook(row) {
-  const categories = Array.isArray(row.categories) ? row.categories : [];
+  const categories = Array.isArray(row.categories) && row.categories.length > 0
+    ? row.categories
+    : row.category
+      ? [row.category]
+      : [];
   return {
     id: row.id,
     shamela_id: row.shamela_id,
-    title_ar: row.title_ar,
+    r2_key: row.r2_key || null,
+    title_ar: row.title_ar || row.title || row.title_en || '',
     title_en: row.title_en,
     author: row.author,
     categories,
+    category: row.category || categories[0] || null,
     description: row.description,
     language: row.language || 'ar',
     year: row.year,
@@ -111,7 +118,7 @@ export async function getBook(id) {
   if (!isSupabaseConfigured || !id) return null;
   const { data, error } = await supabase
     .from('books')
-    .select('id, shamela_id, title_ar, title_en, author, categories, description, language, year, pages, drive_file_id, drive_preview_url, cover_url, source_link, imported_at')
+    .select('id, shamela_id, r2_key, title_ar, title_en, title, author, categories, category, description, language, year, pages, drive_file_id, drive_preview_url, cover_url, source_link, imported_at')
     .eq('id', id)
     .single();
   if (error) {
