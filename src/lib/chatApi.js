@@ -56,12 +56,29 @@ export async function uploadChatAttachment(orgId, conversationId, file) {
   };
 }
 
-export async function getChatAttachmentUrl(path) {
+export async function getChatAttachmentUrl(path, { downloadName = null } = {}) {
   if (!path) return null;
   if (/^https?:\/\//i.test(path)) return path;
-  const { data, error } = await requireClient().storage.from('chat-attachments').createSignedUrl(path, 3600);
+  const opts = downloadName ? { download: downloadName } : undefined;
+  const { data, error } = await requireClient().storage.from('chat-attachments').createSignedUrl(path, 3600, opts);
   if (error) return null;
   return data?.signedUrl || null;
+}
+
+export async function downloadChatAttachment(path, filename = 'attachment') {
+  const signed = await getChatAttachmentUrl(path, { downloadName: filename || 'attachment' });
+  if (!signed) throw new Error('Could not generate download link');
+  const res = await fetch(signed);
+  if (!res.ok) throw new Error('Download failed');
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = filename || 'attachment';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 export async function sendChatMessage(conversationId, body, attachment = null) {

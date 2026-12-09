@@ -7,6 +7,7 @@ import { ClassSelect } from './common';
 import StudentDetail from './StudentDetail';
 import StudentEnrolment from './StudentEnrolment';
 import { ApprovalsTab, IndexNumbersTab, ParentLinksTab } from './StudentAdminTabs';
+import ParentArrearsRemindModal from '../finance/ParentArrearsRemindModal';
 
 function compareIndexNo(a, b) {
   const sa = String(a || '').trim();
@@ -27,6 +28,7 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState(null);
+  const [remindTarget, setRemindTarget] = useState(null);
 
   const [state, reload] = useAsync(async () => {
     const [profiles, openFees] = await Promise.all([
@@ -210,7 +212,18 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
                 { key: 'phone', label: t('Phone', 'الهاتف'), render: (r) => r.phone || r.student_details?.guardian_phone || '—' },
                 { key: 'status', label: t('Record', 'السجل'), render: (r) => (r.student_details ? <StatusBadge status={r.student_details.status} /> : <Badge>{t('no record', 'بدون سجل')}</Badge>) },
                 { key: 'is_approved', label: t('Approval', 'الاعتماد'), render: (r) => (r.is_approved ? <Badge tone="green">{t('approved', 'معتمد')}</Badge> : <Badge tone="amber">{t('pending', 'معلق')}</Badge>) },
-                { key: 'act', label: '', render: (r) => <Button size="sm" variant="ghost" onClick={() => setSelected(r)}>{t('Fee Ledger', 'سجل الرسوم')}</Button> },
+                {
+                  key: 'act',
+                  label: '',
+                  render: (r) => (
+                    <div className="flex items-center gap-1.5">
+                      <Button size="sm" variant="ghost" onClick={() => setSelected(r)}>{t('Fee Ledger', 'سجل الرسوم')}</Button>
+                      {r.arrears > 0 && (
+                        <Button size="sm" variant="secondary" onClick={() => setRemindTarget(r)}>{t('Remind', 'تذكير')}</Button>
+                      )}
+                    </div>
+                  ),
+                },
               ]}
             />
             {rows.length > 0 && (
@@ -239,6 +252,13 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
           </>
         )}
       </AsyncView>
+      {remindTarget && (
+        <ParentArrearsRemindModal
+          student={remindTarget}
+          onClose={() => setRemindTarget(null)}
+          onDone={reload}
+        />
+      )}
     </Card>
   );
 }

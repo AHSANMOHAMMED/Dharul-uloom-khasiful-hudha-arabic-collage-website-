@@ -5,11 +5,13 @@ import { rpc, formatMoney, formatDate, today, downloadCsv } from '../../../lib/e
 import { printTable } from '../../../lib/printReport';
 import { CLASS_OPTIONS, num } from '../../../lib/erp/financeApi';
 import { FilterBar, Num } from './shared';
+import ParentArrearsRemindModal from './ParentArrearsRemindModal';
 
 export default function FeeOutstanding() {
   const { t, lang } = useLang();
   const [cls, setCls] = useState('');
   const [asOf, setAsOf] = useState(today());
+  const [remindTarget, setRemindTarget] = useState(null);
   const [state, reload] = useAsync(
     () => rpc('fee_outstanding', { p_class: cls ? Number(cls) : null, p_as_of: asOf || today() }),
     [cls, asOf],
@@ -136,12 +138,28 @@ export default function FeeOutstanding() {
                         '—'
                       ),
                   },
+                  {
+                    key: 'act',
+                    label: '',
+                    render: (r) => (
+                      <Button size="sm" variant="secondary" onClick={() => setRemindTarget(r)}>
+                        {t('Remind / Message', 'تذكير / رسالة')}
+                      </Button>
+                    ),
+                  },
                 ]}
               />
             </div>
           );
         }}
       </AsyncView>
+      {remindTarget && (
+        <ParentArrearsRemindModal
+          student={remindTarget}
+          onClose={() => setRemindTarget(null)}
+          onDone={reload}
+        />
+      )}
     </Card>
   );
 }

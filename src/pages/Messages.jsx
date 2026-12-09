@@ -7,6 +7,7 @@ import { subscribeTableWithFallback } from '../lib/supabaseClient';
 import {
   deleteChatMessageForEveryone,
   deleteChatMessageForMe,
+  downloadChatAttachment,
   editChatMessage,
   getChatAttachmentUrl,
   listChatConversations,
@@ -44,8 +45,10 @@ export default function Messages({ embedded = false } = {}) {
   const [contacts, setContacts] = useState([]);
   const [messages, setMessages] = useState([]);
   const [search, setSearch] = useState('');
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => params.get('draft') || '');
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
@@ -59,6 +62,9 @@ export default function Messages({ embedded = false } = {}) {
   const [deleteModalMsg, setDeleteModalMsg] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const attachRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
   const endRef = useRef(null);
   const active = useMemo(() => conversations.find((c) => c.conversation_id === selectedId) || null, [conversations, selectedId]);
   const availableContacts = useMemo(() => {
@@ -292,6 +298,78 @@ export default function Messages({ embedded = false } = {}) {
     }
   };
 
+  const cleanupRecording = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.stream) {
+      rec.stream.getTracks().forEach((tr) => tr.stop());
+    }
+    mediaRecorderRef.current = null;
+    audioChunksRef.current = [];
+    setRecording(false);
+    setRecordSec(0);
+  };
+
+  const startVoiceRecording = async () => {
+    if (!selectedId || busy || recording) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast.error(tx('تسجيل الصوت غير مدعوم في هذا المتصفح.', 'Voice recording is not supported in this browser.'));
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : MediaRecorder.isTypeSupported('audio/mp4')
+            ? 'audio/mp4'
+            : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start(250);
+      setRecording(true);
+      setRecordSec(0);
+      recordTimerRef.current = setInterval(() => setRecordSec((s) => s + 1), 1000);
+    } catch (err) {
+      toast.error(err?.message || tx('تعذر الوصول إلى الميكروفون.', 'Microphone permission denied.'));
+    }
+  };
+
+  const stopAndSendVoice = () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || !selectedId) return;
+    const durationSec = recordSec;
+    recorder.onstop = async () => {
+      try {
+        const mime = recorder.mimeType || 'audio/webm';
+        const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(audioChunksRef.current, { type: mime });
+        cleanupRecording();
+        if (blob.size < 200) return;
+        setBusy(true);
+        const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime.split(';')[0] });
+        const uploaded = await uploadChatAttachment(user?.orgId, selectedId, file);
+        const mins = String(Math.floor(durationSec / 60)).padStart(2, '0');
+        const secs = String(durationSec % 60).padStart(2, '0');
+        await sendChatMessage(selectedId, `🎤 ${tx('رسالة صوتية', 'Voice message')} (${mins}:${secs})`, uploaded);
+        await refreshMessages(selectedId);
+      } catch (err) {
+        setError(err.message || tx('تعذر إرسال الرسالة الصوتية', 'Could not send voice message'));
+      } finally {
+        setBusy(false);
+      }
+    };
+    recorder.stop();
+  };
+
   const selectConversation = (id) => {
     setConversationParam(id);
     setMobileListOpen(false);
@@ -482,7 +560,10 @@ export default function Messages({ embedded = false } = {}) {
                   </span>
                 </small>
               </div>
-              <span className="ms-auto text-xs text-slate-500">{tx('رسائل مباشرة', 'Direct messages')}</span>
+              <span className="ms-auto hidden sm:inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                <Icon name="schedule" className="text-[13px]" />
+                {tx('تُحفظ الصور والملفات 14 يوماً — احفظها محلياً', 'Media kept 14 days — download to save locally')}
+              </span>
             </header>
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-[#F8FAFC] px-3 py-4 sm:px-8">
               {loadingMessages && <div className="text-center text-xs text-slate-500">{tx('جارٍ تحميل الرسائل…', 'Loading messages…')}</div>}
@@ -612,20 +693,62 @@ export default function Messages({ embedded = false } = {}) {
               <div ref={endRef} />
             </div>
             <form onSubmit={submit} className="flex items-end gap-2 border-t border-slate-200 bg-white p-3 sm:p-4">
-              <input ref={attachRef} type="file" accept="image/*,application/pdf,.doc,.docx" className="hidden" onChange={onAttachFile} />
+              <input ref={attachRef} type="file" accept="image/*,audio/*,application/pdf,.doc,.docx" className="hidden" onChange={onAttachFile} />
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || recording}
                 onClick={() => attachRef.current?.click()}
-                className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 text-xs font-semibold text-[#0B3B2E] shadow-xs hover:border-[#11694A] hover:bg-slate-50 disabled:opacity-40"
+                className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-[#0B3B2E] shadow-xs hover:border-[#11694A] hover:bg-slate-50 disabled:opacity-40"
                 title={tx('إرفاق صورة أو ملف PDF', 'Attach photo or PDF')}
                 aria-label={tx('إرفاق صورة أو ملف PDF', 'Attach photo or PDF')}
               >
                 <Icon name="attach_file" className="text-[18px] text-[#11694A]" />
                 <span className="hidden sm:inline">{tx('إرفاق', 'Attach')}</span>
               </button>
-              <textarea value={draft} onChange={(e) => setDraft(e.target.value.slice(0, 4000))} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={tx('اكتب رسالة…', 'Type a message…')} className="max-h-32 min-h-11 flex-1 resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#11694A] focus:bg-white" />
-              <button type="submit" disabled={busy || !draft.trim()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#11694A] text-white shadow-sm hover:bg-[#0B3B2E] disabled:cursor-not-allowed disabled:opacity-40" aria-label={tx('إرسال', 'Send')}><Icon name="send" className="text-lg" /></button>
+              {recording ? (
+                <div className="flex flex-1 items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
+                  <span className="flex items-center gap-2 font-semibold">
+                    <span className="h-2.5 w-2.5 rounded-full bg-red-600 animate-pulse" />
+                    {tx('جارٍ التسجيل', 'Recording')} {String(Math.floor(recordSec / 60)).padStart(2, '0')}:{String(recordSec % 60).padStart(2, '0')}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const r = mediaRecorderRef.current;
+                        if (r) r.onstop = null;
+                        if (r && r.state !== 'inactive') r.stop();
+                        cleanupRecording();
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      {tx('إلغاء', 'Cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopAndSendVoice}
+                      className="rounded-lg bg-[#11694A] px-3 py-1 text-xs font-semibold text-white hover:bg-[#0B3B2E]"
+                    >
+                      {tx('إرسال الصوت', 'Send voice')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={startVoiceRecording}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white text-[#11694A] shadow-xs hover:border-[#11694A] hover:bg-emerald-50 disabled:opacity-40"
+                    title={tx('تسجيل رسالة صوتية', 'Record voice message')}
+                    aria-label={tx('تسجيل رسالة صوتية', 'Record voice message')}
+                  >
+                    <Icon name="mic" className="text-[20px]" />
+                  </button>
+                  <textarea value={draft} onChange={(e) => setDraft(e.target.value.slice(0, 4000))} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={tx('اكتب رسالة…', 'Type a message…')} className="max-h-32 min-h-11 flex-1 resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#11694A] focus:bg-white" />
+                  <button type="submit" disabled={busy || !draft.trim()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#11694A] text-white shadow-sm hover:bg-[#0B3B2E] disabled:cursor-not-allowed disabled:opacity-40" aria-label={tx('إرسال', 'Send')}><Icon name="send" className="text-lg" /></button>
+                </>
+              )}
             </form>
           </>
         ) : (
@@ -722,6 +845,7 @@ function MessageReceipt({ msg }) {
 
 function AttachmentPreview({ msg }) {
   const [url, setUrl] = useState(null);
+  const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     let live = true;
     getChatAttachmentUrl(msg.attachment_url).then((u) => live && setUrl(u));
@@ -729,24 +853,81 @@ function AttachmentPreview({ msg }) {
   }, [msg.attachment_url]);
 
   if (!url) return null;
-  const isImg = String(msg.attachment_type || '').startsWith('image/');
+  const mime = String(msg.attachment_type || '').toLowerCase();
+  const isImg = mime.startsWith('image/');
+  const isAudio = mime.startsWith('audio/');
+  const fileName = msg.attachment_name || (isAudio ? 'voice-message.webm' : isImg ? 'image.jpg' : 'attachment');
+
+  const onDownload = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      await downloadChatAttachment(msg.attachment_url, fileName);
+    } catch (err) {
+      toast.error(err?.message || tx('تعذر التنزيل', 'Download failed'));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   if (isImg) {
     return (
-      <a href={url} target="_blank" rel="noreferrer" className="block mb-1.5 overflow-hidden rounded-xl border border-slate-200/80 bg-white">
-        <img src={url} alt={msg.attachment_name || 'Attachment'} className="max-h-60 w-auto object-contain" />
-      </a>
+      <div className="mb-1.5 space-y-1">
+        <a href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-slate-200/80 bg-white">
+          <img src={url} alt={fileName} className="max-h-60 w-auto object-contain" />
+        </a>
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>{tx('متاح 14 يوماً', 'Kept 14 days')}</span>
+          <button
+            type="button"
+            onClick={onDownload}
+            disabled={downloading}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 font-semibold text-[#0B3B2E] hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Icon name="download" className="text-[14px]" />
+            {downloading ? tx('جارٍ التنزيل…', 'Saving…') : tx('تنزيل محلياً', 'Download')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (isAudio) {
+    return (
+      <div className="mb-1.5 space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
+        <audio controls preload="metadata" src={url} className="h-9 w-full min-w-[220px]" />
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>{tx('رسالة صوتية · متاح 14 يوماً', 'Voice message · Kept 14 days')}</span>
+          <button
+            type="button"
+            onClick={onDownload}
+            disabled={downloading}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-[#0B3B2E] hover:bg-slate-100 disabled:opacity-50"
+          >
+            <Icon name="download" className="text-[14px]" />
+            {downloading ? tx('جارٍ التنزيل…', 'Saving…') : tx('تنزيل', 'Download')}
+          </button>
+        </div>
+      </div>
     );
   }
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      className="mb-1.5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0B3B2E] hover:bg-slate-50"
-    >
-      <Icon name="description" className="text-[18px] text-[#11694A]" />
-      <span className="truncate max-w-[200px]">{msg.attachment_name || tx('مرفق', 'Attachment')}</span>
-    </a>
+    <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0B3B2E]">
+      <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:underline min-w-0">
+        <Icon name="description" className="text-[18px] text-[#11694A] shrink-0" />
+        <span className="truncate max-w-[170px]">{fileName}</span>
+      </a>
+      <button
+        type="button"
+        onClick={onDownload}
+        disabled={downloading}
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-[#0B3B2E] hover:bg-slate-100 disabled:opacity-50"
+      >
+        <Icon name="download" className="text-[14px]" />
+        {downloading ? '…' : tx('تنزيل', 'Download')}
+      </button>
+    </div>
   );
 }
 
