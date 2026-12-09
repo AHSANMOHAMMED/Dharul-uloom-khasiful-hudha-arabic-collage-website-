@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 from supabase import create_client
@@ -192,6 +193,18 @@ def main() -> None:
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         region_name="auto",
+        config=Config(
+            signature_version="s3v4",
+            connect_timeout=15,
+            read_timeout=60,
+            retries={"max_attempts": 5, "mode": "standard"},
+        ),
+    )
+    s3.meta.events.register(
+        "before-send.s3.*",
+        lambda request, **kwargs: request.headers.__delitem__("Expect")
+        if "Expect" in request.headers
+        else None,
     )
     sb = create_client(supabase_url, service_key)
     uploaded_ids = load_checkpoint()

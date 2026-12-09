@@ -1,36 +1,51 @@
 #!/usr/bin/env python3
 """
-Extract and upload all Shamela books directly from a downloaded Shamela archive zip
-(e.g. .cache/shamela/shamela_1441_113_full.zip) to Cloudflare R2 (Gzip-compressed
-at books/{book_id}.json) and batch-upsert metadata into Supabase `books`.
+Extract and upload all Shamela v4 books from the extracted Shamela catalog
+(.cache/shamela/extracted/shamela_4/database/master.db) + local Shamela
+Elasticsearch index (http://127.0.0.1:19200/page/_search) to Cloudflare R2
+(Gzip-compressed at books/{book_id}.json) and batch-upsert metadata into
+Supabase `books`.
 
 Supports resuming via local checkpoint file `data/.uploaded_shamela_ids.txt`.
 Reads credentials strictly from `.env.scripts`.
 """
+import argparse
 import gzip
+import html
 import json
 import os
 import re
 import sqlite3
 import sys
-import tempfile
-import zipfile
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.config import Config
 from dotenv import load_dotenv
 from supabase import create_client
 from tqdm import tqdm
 
-DEFAULT_ZIP = Path(".cache/shamela/shamela_1441_113_full.zip")
+DEFAULT_MASTER_DB = Path(".cache/shamela/extracted/shamela_4/database/master.db")
 CHECKPOINT_FILE = Path("data/.uploaded_shamela_ids.txt")
-BATCH_SIZE = 500
-MAX_WORKERS = 8
+ES_HOST = os.getenv("SHAMELA_ES_HOST", "http://127.0.0.1:19200").rstrip("/")
+NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+BATCH_SIZE = 250
+MAX_WORKERS = 2
 
-BOOK_DB_RE = re.compile(r"(?:^|/)database/book/\d+/(\d+)\.db$", re.IGNORECASE)
+
+def clean_html(raw: str) -> str:
+    if not raw:
+        return ""
+    text = re.sub(r"<br\s*/?>", "\n", raw, flags=re.IGNORECASE)
+    text = re.sub(r"</p>", "\n\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 
 def load_checkpoint() -> set:
@@ -49,108 +64,105 @@ def append_checkpoint(book_id: str) -> None:
         fh.write(f"{book_id}\n")
 
 
-def load_master_catalog(zf: zipfile.ZipFile) -> Dict[int, Dict[str, Any]]:
-    master_entry = next(
-        (n for n in zf.namelist() if n.endswith("database/master.db")),
-        None,
-    )
-    if not master_entry:
-        return {}
+def load_master_catalog(master_db: Path) -> List[Dict[str, Any]]:
+    conn = sqlite3.connect(str(master_db))
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
 
-    with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
-        tmp.write(zf.read(master_entry))
-        tmp.flush()
-        conn = sqlite3.connect(tmp.name)
-        conn.row_factory = sqlite3.Row
-        cur = conn.cursor()
+    authors = {
+        int(r["author_id"]): str(r["author_name"] or "").strip()
+        for r in cur.execute("SELECT author_id, author_name FROM author")
+    }
+    categories = {
+        int(r["category_id"]): str(r["category_name"] or "").strip()
+        for r in cur.execute("SELECT category_id, category_name FROM category")
+    }
 
-        authors = {
-            int(r["author_id"]): str(r["author_name"] or "").strip()
-            for r in cur.execute("SELECT author_id, author_name FROM author")
-        }
-        categories = {
-            int(r["category_id"]): str(r["category_name"] or "").strip()
-            for r in cur.execute("SELECT category_id, category_name FROM category")
-        }
-
-        catalog: Dict[int, Dict[str, Any]] = {}
-        for row in cur.execute(
-            "SELECT book_id, book_name, book_category, main_author, hidden FROM book"
-        ):
-            if row["hidden"]:
-                continue
-            bid = int(row["book_id"])
-            cat_id = int(row["book_category"]) if row["book_category"] else 0
-            auth_id = int(row["main_author"]) if row["main_author"] else 0
-            catalog[bid] = {
+    books: List[Dict[str, Any]] = []
+    for row in cur.execute(
+        "SELECT book_id, book_name, book_category, main_author, hidden FROM book ORDER BY book_id"
+    ):
+        if row["hidden"]:
+            continue
+        bid = int(row["book_id"])
+        cat_id = int(row["book_category"]) if row["book_category"] else 0
+        auth_id = int(row["main_author"]) if row["main_author"] else 0
+        books.append(
+            {
+                "book_id": bid,
                 "title": str(row["book_name"] or f"Book {bid}").strip(),
                 "author": authors.get(auth_id) or None,
                 "category": categories.get(cat_id) or None,
             }
-        conn.close()
-        return catalog
+        )
+    conn.close()
+    return books
 
 
-def read_pages_from_db_bytes(db_bytes: bytes) -> List[Dict[str, Any]]:
-    with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
-        tmp.write(db_bytes)
-        tmp.flush()
-        conn = sqlite3.connect(tmp.name)
-        conn.row_factory = sqlite3.Row
-        try:
-            cur = conn.cursor()
-            tables = {
-                r[0]
-                for r in cur.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
-            pages_table = "page" if "page" in tables else ("pages" if "pages" in tables else None)
-            if not pages_table:
-                return []
+def fetch_book_pages_es(book_id: int) -> List[Dict[str, Any]]:
+    pages: List[Dict[str, Any]] = []
+    search_after = None
 
-            pages: List[Dict[str, Any]] = []
-            for idx, r in enumerate(cur.execute(f"SELECT * FROM {pages_table} ORDER BY id"), start=1):
-                d = dict(r)
-                content = str(
-                    d.get("content")
-                    or d.get("nass")
-                    or d.get("text")
-                    or d.get("services")
-                    or ""
-                ).strip()
-                page_num = d.get("page") or d.get("page_number") or d.get("id") or idx
-                try:
-                    page_num_int = int(page_num)
-                except (TypeError, ValueError):
-                    page_num_int = idx
-                pages.append(
-                    {
-                        "page_number": page_num_int,
-                        "part": d.get("part") or d.get("juz"),
-                        "content": content,
-                    }
-                )
-            return pages
-        finally:
-            conn.close()
+    while True:
+        body: Dict[str, Any] = {
+            "query": {"term": {"book_id": book_id}},
+            "size": 5000,
+            "sort": [{"page_id": "asc"}],
+            "_source": ["page", "page_id", "page_number", "part"],
+        }
+        if search_after is not None:
+            body["search_after"] = search_after
+
+        req = urllib.request.Request(
+            f"{ES_HOST}/page/_search",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with NO_PROXY_OPENER.open(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        hits = data.get("hits", {}).get("hits", [])
+        if not hits:
+            break
+
+        for hit in hits:
+            src = hit.get("_source") or {}
+            content = clean_html(str(src.get("page") or ""))
+            if not content:
+                continue
+            page_num = src.get("page_number") or src.get("page_id") or (len(pages) + 1)
+            try:
+                page_num_int = int(page_num)
+            except (TypeError, ValueError):
+                page_num_int = len(pages) + 1
+            pages.append(
+                {
+                    "page_number": page_num_int,
+                    "part": str(src["part"]) if src.get("part") is not None else None,
+                    "content": content,
+                }
+            )
+
+        if len(hits) < 5000:
+            break
+        search_after = hits[-1].get("sort")
+        if not search_after:
+            break
+
+    return pages
 
 
-def upload_entry(
-    s3,
-    bucket: str,
-    book_id: int,
-    db_bytes: bytes,
-    meta: Dict[str, Any],
-) -> Dict[str, Any]:
-    r2_key = f"books/{book_id}.json"
-    title = meta.get("title") or f"Book {book_id}"
-    author = meta.get("author")
-    category = meta.get("category")
+def upload_one(s3, bucket: str, book: Dict[str, Any]) -> Dict[str, Any]:
+    bid = book["book_id"]
+    r2_key = f"books/{bid}.json"
+    title = book["title"]
+    author = book["author"]
+    category = book["category"]
 
-    pages = read_pages_from_db_bytes(db_bytes)
+    pages = fetch_book_pages_es(bid)
     payload = {
-        "id": book_id,
+        "id": bid,
         "title": title,
         "author": author,
         "category": category,
@@ -167,10 +179,10 @@ def upload_entry(
         ContentEncoding="gzip",
         CacheControl="public, max-age=31536000, immutable",
     )
-    append_checkpoint(str(book_id))
+    append_checkpoint(str(bid))
 
     return {
-        "shamela_id": book_id,
+        "shamela_id": bid,
         "title": title,
         "title_ar": title,
         "author": author,
@@ -184,6 +196,11 @@ def upload_entry(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--master-db", type=Path, default=DEFAULT_MASTER_DB)
+    parser.add_argument("--limit", type=int, default=0)
+    args = parser.parse_args()
+
     load_dotenv(".env.scripts")
     account_id = os.getenv("R2_ACCOUNT_ID", "").strip()
     access_key = os.getenv("R2_ACCESS_KEY_ID", "").strip()
@@ -196,10 +213,14 @@ def main() -> None:
         print("Error: Missing R2 or Supabase credentials in .env.scripts", file=sys.stderr)
         sys.exit(1)
 
-    zip_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_ZIP
-    if not zip_path.exists():
-        print(f"Error: Archive not found at {zip_path}", file=sys.stderr)
+    if not args.master_db.exists():
+        print(f"Error: master.db not found at {args.master_db}", file=sys.stderr)
         sys.exit(1)
+
+    # Verify Elasticsearch is reachable
+    with NO_PROXY_OPENER.open(f"{ES_HOST}/_cluster/health", timeout=10) as resp:
+        health = json.loads(resp.read().decode("utf-8"))
+        print(f"Elasticsearch status: {health.get('status')}")
 
     s3 = boto3.client(
         "s3",
@@ -207,56 +228,60 @@ def main() -> None:
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         region_name="auto",
+        config=Config(
+            signature_version="s3v4",
+            connect_timeout=30,
+            read_timeout=600,
+            retries={"max_attempts": 10, "mode": "adaptive"},
+        ),
+    )
+    s3.meta.events.register(
+        "before-send.s3.*",
+        lambda request, **kwargs: request.headers.__delitem__("Expect")
+        if "Expect" in request.headers
+        else None,
     )
     sb = create_client(supabase_url, service_key)
     uploaded_ids = load_checkpoint()
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        print("Loading master catalog from archive...")
-        catalog = load_master_catalog(zf)
-        print(f"Catalog entries: {len(catalog)}")
+    catalog = load_master_catalog(args.master_db)
+    pending = [b for b in catalog if str(b["book_id"]) not in uploaded_ids]
+    if args.limit > 0:
+        pending = pending[: args.limit]
 
-        entries: List[Tuple[int, str]] = []
-        for name in zf.namelist():
-            m = BOOK_DB_RE.search(name)
-            if m:
-                bid = int(m.group(1))
-                if str(bid) not in uploaded_ids:
-                    entries.append((bid, name))
+    print(f"Catalog total: {len(catalog)}, Pending upload: {len(pending)}, Already uploaded: {len(uploaded_ids)}")
+    if not pending:
+        return
 
-        print(f"Books queued for upload: {len(entries)} (already checkpointed: {len(uploaded_ids)})")
-        if not entries:
-            return
+    records: List[Dict[str, Any]] = []
+    errors: List[str] = []
 
-        records: List[Dict[str, Any]] = []
-        errors: List[str] = []
+    def upsert_with_retry(batch_records: List[Dict[str, Any]]) -> None:
+        import time as _time
+        for attempt in range(5):
+            try:
+                sb.table("books").upsert(batch_records, on_conflict="shamela_id").execute()
+                return
+            except Exception:
+                if attempt == 4:
+                    raise
+                _time.sleep(2 ** attempt)
 
-        # Stream in chunks to keep memory bounded while uploading in parallel
-        chunk_size = 200
-        for start in tqdm(range(0, len(entries), chunk_size), desc="Archive chunks"):
-            batch = entries[start : start + chunk_size]
-            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-                futures = {}
-                for bid, entry_name in batch:
-                    db_bytes = zf.read(entry_name)
-                    meta = catalog.get(bid, {})
-                    fut = pool.submit(upload_entry, s3, bucket, bid, db_bytes, meta)
-                    futures[fut] = bid
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        futures = {pool.submit(upload_one, s3, bucket, b): b["book_id"] for b in pending}
+        for fut in tqdm(as_completed(futures), total=len(futures), desc="Uploading Shamela to R2"):
+            bid = futures[fut]
+            try:
+                records.append(fut.result())
+                if len(records) >= BATCH_SIZE:
+                    upsert_with_retry(records[:BATCH_SIZE])
+                    records = records[BATCH_SIZE:]
+            except Exception as exc:
+                errors.append(f"book {bid}: {exc}")
 
-                for fut in as_completed(futures):
-                    bid = futures[fut]
-                    try:
-                        records.append(fut.result())
-                    except Exception as exc:
-                        errors.append(f"book {bid}: {exc}")
-
-            if len(records) >= BATCH_SIZE:
-                sb.table("books").upsert(records[:BATCH_SIZE], on_conflict="shamela_id").execute()
-                records = records[BATCH_SIZE:]
-
-        if records:
-            for i in range(0, len(records), BATCH_SIZE):
-                sb.table("books").upsert(records[i : i + BATCH_SIZE], on_conflict="shamela_id").execute()
+    if records:
+        for i in range(0, len(records), BATCH_SIZE):
+            upsert_with_retry(records[i : i + BATCH_SIZE])
 
     print(f"Done. Errors: {len(errors)}")
     if errors:
