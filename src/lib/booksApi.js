@@ -98,8 +98,33 @@ export async function searchBooks({
   });
 
   if (error) {
-    console.error('[booksApi] searchBooks error', error);
-    return emptyPage;
+    console.warn('[booksApi] search_books RPC failed, falling back to direct table query', error);
+    let qBuilder = supabase
+      .from('books')
+      .select(
+        'id, shamela_id, r2_key, title_ar, title_en, title, author, categories, category, description, language, year, pages, drive_file_id, drive_preview_url, cover_url, source_link, imported_at',
+        { count: 'exact' },
+      )
+      .order('shamela_id', { ascending: true, nullsFirst: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (language) qBuilder = qBuilder.eq('language', language);
+    if (category) qBuilder = qBuilder.or(`category.eq.${category},categories.cs.{${category}}`);
+    if (author) qBuilder = qBuilder.ilike('author', `%${author}%`);
+    if (query?.trim()) {
+      const needle = query.trim();
+      qBuilder = qBuilder.or(`title_ar.ilike.%${needle}%,title.ilike.%${needle}%,title_en.ilike.%${needle}%,author.ilike.%${needle}%`);
+    }
+
+    const { data: rows, count, error: fbErr } = await qBuilder;
+    if (fbErr) {
+      console.error('[booksApi] searchBooks fallback error', fbErr);
+      return emptyPage;
+    }
+    return {
+      books: (rows ?? []).map(normalizeBook),
+      total: Number(count ?? (rows?.length || 0)),
+    };
   }
 
   const rows = data ?? [];
