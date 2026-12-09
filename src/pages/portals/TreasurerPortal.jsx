@@ -19,6 +19,10 @@ const AnalyticsPanel = lazy(() => import('../../components/erp/ops/AnalyticsPane
 const AuditLogPanel = lazy(() => import('../../components/erp/finance/AuditLogPanel'));
 const StudentsPanel = lazy(() => import('../../components/erp/campus/StudentsPanel'));
 const StaffHrPanel = lazy(() => import('../../components/erp/campus/StaffHrPanel'));
+const TaskBoard = lazy(() => import('../../components/erp/governance/TaskBoard'));
+const MySelfServicePanel = lazy(() => import('../../components/erp/campus/MySelfServicePanel'));
+const DocumentsPanel = lazy(() => import('../../components/erp/docs/DocumentsPanel'));
+const DutiesPanel = lazy(() => import('../../components/erp/governance/DutiesPanel'));
 
 export default function TreasurerPortal() {
   const tabs = [
@@ -39,6 +43,10 @@ export default function TreasurerPortal() {
     { id: 'reports', label_en: 'Finance Reports', label_ar: 'التقارير المالية', icon: 'summarize', group: 'Reports & Audit', group_ar: 'التقارير والتدقيق', embed: ReportsPanel },
     { id: 'analytics', label_en: 'Finance Analytics', label_ar: 'التحليلات المالية', icon: 'analytics', group: 'Reports & Audit', group_ar: 'التقارير والتدقيق', embed: AnalyticsPanel },
     { id: 'audit', label_en: 'Audit Log', label_ar: 'سجل التدقيق', icon: 'policy', group: 'Reports & Audit', group_ar: 'التقارير والتدقيق', embed: AuditLogPanel },
+    { id: 'tasks', label_en: 'Task Board', label_ar: 'لوحة المهام', icon: 'view_kanban', group: 'College ERP', group_ar: 'إدارة الكلية', embed: TaskBoard },
+    { id: 'self', label_en: 'My Workspace', label_ar: 'مساحتي', icon: 'badge', group: 'College ERP', group_ar: 'إدارة الكلية', embed: MySelfServicePanel },
+    { id: 'documents', label_en: 'Documents', label_ar: 'المستندات', icon: 'description', group: 'College ERP', group_ar: 'إدارة الكلية', embed: DocumentsPanel },
+    { id: 'duties', label_en: 'Duties', label_ar: 'المسؤوليات', icon: 'assignment_ind', group: 'College ERP', group_ar: 'إدارة الكلية', embed: DutiesPanel },
   ];
 
   return (

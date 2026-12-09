@@ -41,17 +41,26 @@ export async function listOlderChatMessages(conversationId, before, limit = 100)
 
 export async function uploadChatAttachment(orgId, conversationId, file) {
   const client = requireClient();
+  let resolvedOrgId = orgId;
+  if (!resolvedOrgId) {
+    const { data: userData } = await client.auth.getUser();
+    const uid = userData?.user?.id;
+    if (uid) {
+      const { data: prof } = await client.from('profiles').select('org_id').eq('id', uid).maybeSingle();
+      resolvedOrgId = prof?.org_id || null;
+    }
+  }
   const safeName = String(file.name || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const path = `${orgId || 'org'}/${conversationId}/${Date.now()}-${safeName}`;
+  const path = `${resolvedOrgId || 'org'}/${conversationId}/${Date.now()}-${safeName}`;
   const { error } = await client.storage.from('chat-attachments').upload(path, file, {
-    contentType: file.type || 'application/octet-stream',
+    contentType: (file.type || 'application/octet-stream').split(';')[0],
     upsert: false,
   });
   if (error) throw error;
   return {
     url: path,
     name: file.name || safeName,
-    type: file.type || 'application/octet-stream',
+    type: (file.type || 'application/octet-stream').split(';')[0],
     size: file.size || 0,
   };
 }

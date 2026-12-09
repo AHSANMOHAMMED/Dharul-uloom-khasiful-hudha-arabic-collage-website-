@@ -349,13 +349,16 @@ export default function Messages({ embedded = false } = {}) {
     const durationSec = recordSec;
     recorder.onstop = async () => {
       try {
-        const mime = recorder.mimeType || 'audio/webm';
-        const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+        const mime = (recorder.mimeType || audioChunksRef.current[0]?.type || 'audio/webm').split(';')[0];
+        const ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
         const blob = new Blob(audioChunksRef.current, { type: mime });
         cleanupRecording();
-        if (blob.size < 200) return;
+        if (blob.size < 100) {
+          toast.info(tx('التسجيل قصير جداً.', 'Recording was too short.'));
+          return;
+        }
         setBusy(true);
-        const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime.split(';')[0] });
+        const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
         const uploaded = await uploadChatAttachment(user?.orgId, selectedId, file);
         const mins = String(Math.floor(durationSec / 60)).padStart(2, '0');
         const secs = String(durationSec % 60).padStart(2, '0');
@@ -367,7 +370,12 @@ export default function Messages({ embedded = false } = {}) {
         setBusy(false);
       }
     };
-    recorder.stop();
+    try {
+      recorder.requestData?.();
+    } catch {
+      /* ignore if unsupported */
+    }
+    if (recorder.state !== 'inactive') recorder.stop();
   };
 
   const selectConversation = (id) => {

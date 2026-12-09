@@ -859,6 +859,16 @@ export default function Icon({ name, className = '', size, ...props }) {
           <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
         );
 
+      case 'mic':
+      case 'microphone':
+        return (
+          <>
+            <rect x="9" y="2" width="6" height="11" rx="3" />
+            <path d="M5 10a7 7 0 0 0 14 0" />
+            <path d="M12 17v5M8 22h8" />
+          </>
+        );
+
       // Clean default geometric glyph: crisp bullet circle (NEVER text)
       case 'circle':
       default:
