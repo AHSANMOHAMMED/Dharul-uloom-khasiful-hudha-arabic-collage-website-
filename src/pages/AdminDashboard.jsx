@@ -57,6 +57,8 @@ const AuditLogPanel = lazy(() => import('../components/erp/finance/AuditLogPanel
 const PrincipalAuditPanel = lazy(() => import('../components/erp/governance/PrincipalAuditPanel'));
 const DocumentsPanel = lazy(() => import('../components/erp/docs/DocumentsPanel'));
 const ReportsPanel = lazy(() => import('../components/erp/ops/ReportsPanel'));
+const ImportPanel = lazy(() => import('../components/erp/ops/ImportPanel'));
+const TreasurerShiftPanel = lazy(() => import('../components/erp/finance/TreasurerShiftPanel'));
 
 /** Every ErpDashboard tile module → admin tab id */
 const ERP_TILE_TO_TAB = {
@@ -90,10 +92,10 @@ const ERP_TILE_TO_TAB = {
 const ADMIN_TABS = [
   'overview', 'mashoora', 'tasks', 'duties',
   'admissions', 'crm', 'students', 'academics', 'hrm',
-  'fees', 'financehub', 'bankrecon', 'accounting', 'cheques', 'expenses', 'donations', 'payroll', 'pettycash',
+  'fees', 'financehub', 'bankrecon', 'accounting', 'cheques', 'expenses', 'donations', 'payroll', 'pettycash', 'shift',
   'hostel', 'inventory', 'welfare', 'certificates', 'documents',
   'reports', 'analytics', 'audit', 'principal_audit',
-  'imports', 'org', 'role_features', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
+  'imports', 'bulk_import', 'org', 'role_features', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
 ];
 
 function ErpPane({ children }) {
@@ -447,6 +449,7 @@ const AdminDashboard = () => {
     { id: 'donations', label_en: 'Donations', label_ar: 'التبرعات', icon: 'volunteer_activism', group: 'Finance', group_ar: 'المالية' },
     { id: 'payroll', label_en: 'Payroll', label_ar: 'الرواتب', icon: 'payments', group: 'Finance', group_ar: 'المالية' },
     { id: 'pettycash', label_en: 'Petty Cash', label_ar: 'النثرية', icon: 'account_balance_wallet', group: 'Finance', group_ar: 'المالية' },
+    { id: 'shift', label_en: 'Daily Shift & Close', label_ar: 'الوردية اليومية', icon: 'lock_clock', group: 'Finance', group_ar: 'المالية' },
     { id: 'hostel', label_en: 'Hostel', label_ar: 'السكن', icon: 'apartment', group: 'Campus', group_ar: 'الحرم' },
     { id: 'inventory', label_en: 'Meals & Store', label_ar: 'الوجبات والمخزن', icon: 'inventory_2', group: 'Campus', group_ar: 'الحرم' },
     { id: 'welfare', label_en: 'Welfare', label_ar: 'الرعاية', icon: 'health_and_safety', group: 'Campus', group_ar: 'الحرم' },
@@ -462,6 +465,7 @@ const AdminDashboard = () => {
     { id: 'broadcast', label_en: 'Broadcast', label_ar: 'البث', icon: 'campaign', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'content', label_en: 'Content CMS', label_ar: 'إدارة المحتوى', icon: 'post_add', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'imports', label_en: 'Shamela Import', label_ar: 'استيراد الشاملة', icon: 'upload_file', group: 'Administration', group_ar: 'الإدارة' },
+    { id: 'bulk_import', label_en: 'Bulk Import (Students/Staff/Store)', label_ar: 'استيراد جماعي', icon: 'upload_file', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'role_features', label_en: 'Role Features', label_ar: 'صلاحيات الأدوار', icon: 'tune', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'org', label_en: 'Organization', label_ar: 'المؤسسة', icon: 'corporate_fare', group: 'Administration', group_ar: 'الإدارة' },
   ].filter((t) => {
@@ -668,6 +672,7 @@ const AdminDashboard = () => {
           {activeTab === 'donations' && <ErpPane><DonationsPanel /></ErpPane>}
           {activeTab === 'payroll' && <ErpPane><PayrollPanel /></ErpPane>}
           {activeTab === 'pettycash' && <ErpPane><PettyCashPanel /></ErpPane>}
+          {activeTab === 'shift' && <ErpPane><TreasurerShiftPanel /></ErpPane>}
           {activeTab === 'hostel' && <ErpPane><HostelPanel /></ErpPane>}
           {activeTab === 'inventory' && <ErpPane><MessInventoryPanel /></ErpPane>}
           {activeTab === 'welfare' && <ErpPane><WelfarePanel /></ErpPane>}
@@ -677,6 +682,7 @@ const AdminDashboard = () => {
           {activeTab === 'audit' && <ErpPane><AuditLogPanel /></ErpPane>}
 
           {activeTab === 'imports' && <ImportJobsPanel />}
+          {activeTab === 'bulk_import' && <ErpPane><ImportPanel /></ErpPane>}
           {activeTab === 'role_features' && <RoleFeaturesPanel />}
           {activeTab === 'org' && <OrgAdminPanel />}
 

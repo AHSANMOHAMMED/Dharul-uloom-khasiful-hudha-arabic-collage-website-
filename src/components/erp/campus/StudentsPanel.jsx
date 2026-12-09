@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
-import { AsyncView, Badge, Button, Card, Input, PageHeader, Select, StatusBadge, Table, Tabs, useAsync, useLang } from '../ui';
-import { downloadCsv, formatMoney, queryAll } from '../../../lib/erp/rpc';
+import { AsyncView, Badge, Button, Card, Field, Input, Modal, PageHeader, Select, StatusBadge, Table, Tabs, useAsync, useLang } from '../ui';
+import { downloadCsv, formatMoney, queryAll, rpc, updateRow } from '../../../lib/erp/rpc';
+import { createOrgUserAccount } from '../../../lib/orgApi';
+import { toast } from 'react-toastify';
 import { useUrlState } from '../../../lib/useTabParam';
 import { ClassSelect } from './common';
 import StudentDetail from './StudentDetail';
@@ -20,6 +22,8 @@ function compareIndexNo(a, b) {
 
 export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
   const { t } = useLang();
+  const auth = useAuth();
+  const canCreateStudent = auth.isAdmin || auth.isPrincipal || auth.isVP || auth.isAdmissionsStaff;
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
   const [approval, setApproval] = useState('');
@@ -29,6 +33,18 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState(null);
   const [remindTarget, setRemindTarget] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newStudent, setNewStudent] = useState({
+    full_name: '',
+    email: '',
+    password: '',
+    index_number: '',
+    class_number: '',
+    phone: '',
+    guardian_name: '',
+    guardian_phone: '',
+  });
 
   const [state, reload] = useAsync(async () => {
     const [profiles, openFees] = await Promise.all([
@@ -144,6 +160,9 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
       title={`${t('Student directory', 'دليل الطلاب')} (${rows.length}) · ${t('Arrears', 'المتأخرات')}: ${formatMoney(totalArrears)}`}
       actions={
         <>
+          {canCreateStudent && (
+            <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>+ {t('Add Student', 'إضافة طالب')}</Button>
+          )}
           <Button variant="secondary" size="sm" onClick={exportCsv} disabled={!rows.length}>{t('CSV', 'CSV')}</Button>
           <Button variant="secondary" size="sm" onClick={reload}>{t('Refresh', 'تحديث')}</Button>
         </>
@@ -258,6 +277,90 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
           onClose={() => setRemindTarget(null)}
           onDone={reload}
         />
+      )}
+      {createOpen && (
+        <Modal open onClose={() => !creating && setCreateOpen(false)} title={t('Add / Create Student', 'إضافة / إنشاء طالب')}>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newStudent.full_name.trim() || !newStudent.email.trim() || !newStudent.password) {
+                toast.error(t('Name, email, and password are required.', 'الاسم والبريد وكلمة المرور مطلوبة.'));
+                return;
+              }
+              setCreating(true);
+              try {
+                const res = await createOrgUserAccount({
+                  fullName: newStudent.full_name.trim(),
+                  email: newStudent.email.trim(),
+                  password: newStudent.password,
+                  phone: newStudent.phone.trim() || null,
+                  accountType: 'student',
+                  approve: true,
+                });
+                const uid = res?.user_id;
+                if (uid) {
+                  if (newStudent.index_number.trim() || newStudent.class_number) {
+                    await updateRow('profiles', uid, {
+                      index_number: newStudent.index_number.trim() || null,
+                      class_number: newStudent.class_number ? Number(newStudent.class_number) : null,
+                    });
+                  }
+                  if (newStudent.guardian_name.trim() || newStudent.guardian_phone.trim()) {
+                    await rpc('upsert_student_details_admin', {
+                      p_profile_id: uid,
+                      p_guardian_name: newStudent.guardian_name.trim() || null,
+                      p_guardian_phone: newStudent.guardian_phone.trim() || null,
+                    }).catch(() => {});
+                  }
+                }
+                toast.success(t('Student account created.', 'تم إنشاء حساب الطالب.'));
+                setCreateOpen(false);
+                setNewStudent({ full_name: '', email: '', password: '', index_number: '', class_number: '', phone: '', guardian_name: '', guardian_phone: '' });
+                reload();
+              } catch (err) {
+                toast.error(err?.message || t('Could not create student', 'تعذر إنشاء الطالب'));
+              } finally {
+                setCreating(false);
+              }
+            }}
+            className="space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={t('Full name', 'الاسم الكامل')}>
+                <Input value={newStudent.full_name} onChange={(e) => setNewStudent((s) => ({ ...s, full_name: e.target.value }))} required />
+              </Field>
+              <Field label={t('Email / username', 'البريد الإلكتروني')}>
+                <Input type="email" value={newStudent.email} onChange={(e) => setNewStudent((s) => ({ ...s, email: e.target.value }))} required />
+              </Field>
+              <Field label={t('Password', 'كلمة المرور')}>
+                <Input type="password" minLength={8} value={newStudent.password} onChange={(e) => setNewStudent((s) => ({ ...s, password: e.target.value }))} required />
+              </Field>
+              <Field label={t('Index number', 'رقم القيد')}>
+                <Input value={newStudent.index_number} onChange={(e) => setNewStudent((s) => ({ ...s, index_number: e.target.value }))} placeholder="KH-2026-001" />
+              </Field>
+              <Field label={t('Class (1–7)', 'الصف')}>
+                <Input type="number" min="1" max="7" value={newStudent.class_number} onChange={(e) => setNewStudent((s) => ({ ...s, class_number: e.target.value }))} />
+              </Field>
+              <Field label={t('Phone', 'الهاتف')}>
+                <Input value={newStudent.phone} onChange={(e) => setNewStudent((s) => ({ ...s, phone: e.target.value }))} />
+              </Field>
+              <Field label={t('Guardian name', 'اسم ولي الأمر')}>
+                <Input value={newStudent.guardian_name} onChange={(e) => setNewStudent((s) => ({ ...s, guardian_name: e.target.value }))} />
+              </Field>
+              <Field label={t('Guardian phone', 'هاتف ولي الأمر')}>
+                <Input value={newStudent.guardian_phone} onChange={(e) => setNewStudent((s) => ({ ...s, guardian_phone: e.target.value }))} />
+              </Field>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" disabled={creating} onClick={() => setCreateOpen(false)}>
+                {t('Cancel', 'إلغاء')}
+              </Button>
+              <Button type="submit" disabled={creating}>
+                {creating ? t('Creating…', 'جارٍ الإنشاء…') : t('Create Student', 'إنشاء الطالب')}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </Card>
   );

@@ -91,6 +91,24 @@ const KINDS = {
       { key: 'remarks', label: 'Remarks', example: '' },
     ],
   },
+  inventory: {
+    rpc: 'import_inventory_items',
+    title: ['Store & Meals Inventory', 'مخزون المطبخ والمخزن'],
+    help: [
+      'Existing items are matched by item name and updated. New item names are created automatically.',
+      'تُطابَق الأصناف الحالية بالاسم وتُحدَّث. الأصناف الجديدة تُنشأ تلقائياً.',
+    ],
+    show: (a) => a.isAdmin || a.isStoreStaff || a.isFinanceStaff,
+    fields: [
+      { key: 'name', label: 'Item name', required: true, example: 'Basmati Rice' },
+      { key: 'category', label: 'Category', hint: 'grains, spices, vegetables, meat_dairy, oil_ghee, beverages, fuel_gas, cleaning, equipment, other', example: 'grains' },
+      { key: 'unit', label: 'Unit', hint: 'kg, g, L, ml, pcs, pkt, box, bag, bottle, dozen', example: 'kg' },
+      { key: 'current_stock', label: 'Current stock', example: '50' },
+      { key: 'min_stock', label: 'Minimum stock alert', example: '10' },
+      { key: 'avg_cost', label: 'Unit cost', example: '450' },
+      { key: 'supplier_name', label: 'Supplier name', example: 'Al-Noor Traders' },
+    ],
+  },
 };
 
 const ACTION_TONE = { create: 'green', update: 'blue', update_pending: 'blue', upsert: 'green', error: 'red' };

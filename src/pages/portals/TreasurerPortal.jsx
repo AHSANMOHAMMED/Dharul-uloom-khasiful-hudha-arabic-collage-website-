@@ -4,6 +4,7 @@ import { ROLE_BADGE } from '../../lib/roleTheme';
 
 const ErpDashboard = lazy(() => import('../../components/erp/campus/ErpDashboard'));
 const FinanceTodayPanel = lazy(() => import('../../components/erp/ops/FinanceTodayPanel'));
+const TreasurerShiftPanel = lazy(() => import('../../components/erp/finance/TreasurerShiftPanel'));
 const FeeManagement = lazy(() => import('../../components/erp/finance/FeeManagement'));
 const AccountingPanel = lazy(() => import('../../components/erp/finance/AccountingPanel'));
 const ChequesPanel = lazy(() => import('../../components/erp/finance/ChequesPanel'));
@@ -27,6 +28,7 @@ const DutiesPanel = lazy(() => import('../../components/erp/governance/DutiesPan
 export default function TreasurerPortal() {
   const tabs = [
     { id: 'today', label_en: 'Today & Reminders', label_ar: 'اليوم والتذكيرات', icon: 'today', group: 'Daily Desk', group_ar: 'المكتب اليومي', embed: FinanceTodayPanel },
+    { id: 'shift', label_en: 'Shift Open & Close', label_ar: 'فتح وإغلاق الوردية', icon: 'lock_clock', group: 'Daily Desk', group_ar: 'المكتب اليومي', embed: TreasurerShiftPanel },
     { id: 'overview', label_en: 'Finance Overview', label_ar: 'نظرة مالية عامة', icon: 'dashboard', group: 'Daily Desk', group_ar: 'المكتب اليومي', embed: ErpDashboard },
     { id: 'fees', label_en: 'Student Fees & Receipts', label_ar: 'رسوم الطلاب والإيصالات', icon: 'payments', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: FeeManagement, embedProps: { embedded: true } },
     { id: 'students', label_en: 'Students & Arrears', label_ar: 'الطلاب والمتأخرات', icon: 'groups', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: StudentsPanel },
