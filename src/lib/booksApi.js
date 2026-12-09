@@ -103,8 +103,9 @@ export async function searchBooks({
       .from('books')
       .select(
         'id, shamela_id, r2_key, title_ar, title_en, title, author, categories, category, description, language, year, pages, drive_file_id, drive_preview_url, cover_url, source_link, imported_at',
-        { count: 'exact' },
+        { count: 'estimated' },
       )
+      .eq('is_public', true)
       .order('shamela_id', { ascending: true, nullsFirst: false })
       .range(offset, offset + pageSize - 1);
 
@@ -157,9 +158,9 @@ export async function getCategories() {
   if (!isSupabaseConfigured) return [];
   const { data, error } = await supabase
     .from('books')
-    .select('categories')
-    .order('imported_at', { ascending: false })
-    .limit(1000);
+    .select('categories, category')
+    .eq('is_public', true)
+    .limit(300);
   if (error) {
     console.error('[booksApi] getCategories error', error);
     return [];
