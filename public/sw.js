@@ -8,7 +8,7 @@
 //   - Supabase API calls: Network-Only
 // =============================================================================
 
-const CACHE_VERSION = 'v1.1.1';
+const CACHE_VERSION = 'v1.1.2';
 const STATIC_CACHE = `kashiful-hudha-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `kashiful-hudha-runtime-${CACHE_VERSION}`;
 
@@ -43,11 +43,23 @@ function isHashedAsset(url) {
 }
 
 function isCacheableStatic(url, response) {
-  if (!response.ok || url.origin !== self.location.origin) return false;
+  if (!response || response.status !== 200 || url.origin !== self.location.origin) return false;
   const type = (response.headers.get('content-type') || '').toLowerCase();
   // Never cache HTML responses for asset URLs (SPA fallback / missing chunk).
   if (isHashedAsset(url) && type.includes('text/html')) return false;
   return true;
+}
+
+function safeCachePut(request, response) {
+  if (!response || response.status !== 200 || response.type === 'opaque') return;
+  try {
+    const cloned = response.clone();
+    caches.open(RUNTIME_CACHE)
+      .then((cache) => cache.put(request, cloned))
+      .catch(() => {});
+  } catch {
+    /* ignore clone/cache errors */
+  }
 }
 
 self.addEventListener('fetch', (event) => {
@@ -69,8 +81,7 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           if (isCacheableStatic(url, response)) {
-            const cloned = response.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, cloned));
+            safeCachePut(request, response);
           }
           return response;
         })
@@ -87,8 +98,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const cloned = response.clone();
-          caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, cloned));
+          if (response && response.status === 200) {
+            safeCachePut(request, response);
+          }
           return response;
         })
         .catch(async () => (await caches.match('/index.html')) || (await caches.match('/offline.html')))
@@ -101,8 +113,7 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
         if (isCacheableStatic(url, response)) {
-          const cloned = response.clone();
-          caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, cloned));
+          safeCachePut(request, response);
         }
         return response;
       });

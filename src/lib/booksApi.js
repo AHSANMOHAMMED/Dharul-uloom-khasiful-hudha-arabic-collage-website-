@@ -1,7 +1,123 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
-import { r2BookJsonUrl, r2BookUrl } from './r2BooksApi';
+import { r2BookJsonUrl, r2BookUrl, r2PublicUrl } from './r2BooksApi';
+import { normalizeArabic } from './arabicNormalize';
 
 const DEFAULT_PAGE_SIZE = 24;
+const CATALOG_IDB_NAME = 'mutalaah_catalog_v1';
+const CATALOG_IDB_STORE = 'catalog';
+const CATALOG_TTL_MS = 30 * 60 * 1000;
+
+let catalogMemory = null;
+let catalogPromise = null;
+
+function openCatalogDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(CATALOG_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(CATALOG_IDB_STORE)) {
+          req.result.createObjectStore(CATALOG_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGetCatalog() {
+  const db = await openCatalogDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(CATALOG_IDB_STORE, 'readonly');
+      const req = tx.objectStore(CATALOG_IDB_STORE).get('all');
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSetCatalog(rows) {
+  const db = await openCatalogDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(CATALOG_IDB_STORE, 'readwrite');
+    tx.objectStore(CATALOG_IDB_STORE).put({ ts: Date.now(), rows }, 'all');
+  } catch {
+    /* ignore */
+  }
+}
+
+function hydrateCatalogRow(raw) {
+  const cats = Array.isArray(raw.c) ? raw.c : raw.categories || [];
+  const titleAr = raw.t ?? raw.title_ar ?? raw.title ?? raw.title_en ?? '';
+  const titleEn = raw.te ?? raw.title_en ?? null;
+  const author = raw.a ?? raw.author ?? null;
+  return {
+    id: raw.id,
+    shamela_id: raw.s ?? raw.shamela_id ?? null,
+    r2_key: raw.r ?? raw.r2_key ?? null,
+    title_ar: titleAr,
+    title_en: titleEn,
+    author,
+    categories: cats,
+    category: cats[0] || null,
+    description: null,
+    language: raw.l ?? raw.language ?? 'ar',
+    year: raw.y ?? raw.year ?? null,
+    pages: raw.p ?? raw.pages ?? null,
+    drive_file_id: null,
+    drive_preview_url: null,
+    cover_url: null,
+    source_link: null,
+    imported_at: null,
+    _normTitle: normalizeArabic(titleAr).toLowerCase(),
+    _normEn: String(titleEn || '').toLowerCase(),
+    _normAuthor: normalizeArabic(author || '').toLowerCase() || String(author || '').toLowerCase(),
+    _rawAuthor: String(author || '').toLowerCase(),
+  };
+}
+
+async function loadR2Catalog() {
+  if (catalogMemory) return catalogMemory;
+  if (catalogPromise) return catalogPromise;
+  if (!r2PublicUrl) return null;
+
+  catalogPromise = (async () => {
+    try {
+      const cached = await idbGetCatalog();
+      if (cached?.rows?.length && Date.now() - (cached.ts || 0) < CATALOG_TTL_MS) {
+        catalogMemory = cached.rows.map(hydrateCatalogRow);
+        return catalogMemory;
+      }
+      const res = await fetch(`${r2PublicUrl}/books/catalog.json`, { cache: 'force-cache' });
+      if (!res.ok) {
+        if (cached?.rows?.length) {
+          catalogMemory = cached.rows.map(hydrateCatalogRow);
+          return catalogMemory;
+        }
+        return null;
+      }
+      const raw = await res.json();
+      if (!Array.isArray(raw) || !raw.length) return null;
+      idbSetCatalog(raw);
+      catalogMemory = raw.map(hydrateCatalogRow);
+      return catalogMemory;
+    } catch {
+      return null;
+    } finally {
+      catalogPromise = null;
+    }
+  })();
+
+  return catalogPromise;
+}
 
 const emptyPage = { books: [], total: 0 };
 
@@ -85,9 +201,44 @@ export async function searchBooks({
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE,
 } = {}) {
+  const offset = (Math.max(page, 1) - 1) * pageSize;
+
+  // Ultra-fast (<5ms) in-memory + IndexedDB catalog search & pagination
+  const catalog = await loadR2Catalog();
+  if (catalog && catalog.length > 0) {
+    const rawQ = String(query || '').trim();
+    const normQ = normalizeArabic(rawQ).toLowerCase();
+    const lowerQ = rawQ.toLowerCase();
+    const authQ = String(author || '').trim().toLowerCase();
+    const normAuthQ = normalizeArabic(author || '').toLowerCase();
+
+    const hasFilters = Boolean(rawQ || language || category || authQ);
+    let matched = catalog;
+    if (hasFilters) {
+      matched = catalog.filter((b) => {
+        if (language && b.language !== language) return false;
+        if (category && b.category !== category && !(b.categories || []).includes(category)) return false;
+        if (authQ) {
+          const hitAuth = b._rawAuthor.includes(authQ) || (normAuthQ && b._normAuthor.includes(normAuthQ));
+          if (!hitAuth) return false;
+        }
+        if (rawQ) {
+          const hitTitle = (normQ && b._normTitle.includes(normQ)) || b._normEn.includes(lowerQ) || b.title_ar.toLowerCase().includes(lowerQ);
+          const hitAuthor = (normQ && b._normAuthor.includes(normQ)) || b._rawAuthor.includes(lowerQ);
+          if (!hitTitle && !hitAuthor) return false;
+        }
+        return true;
+      });
+    }
+
+    return {
+      books: matched.slice(offset, offset + pageSize),
+      total: matched.length,
+    };
+  }
+
   if (!isSupabaseConfigured) return emptyPage;
 
-  const offset = (Math.max(page, 1) - 1) * pageSize;
   const { data, error } = await supabase.rpc('search_books', {
     q: query ?? '',
     p_language: language,
@@ -141,7 +292,13 @@ export async function getBooks(options = {}) {
 }
 
 export async function getBook(id) {
-  if (!isSupabaseConfigured || !id) return null;
+  if (!id) return null;
+  const catalog = await loadR2Catalog();
+  if (catalog) {
+    const hit = catalog.find((b) => String(b.id) === String(id) || String(b.shamela_id) === String(id));
+    if (hit) return hit;
+  }
+  if (!isSupabaseConfigured) return null;
   const { data, error } = await supabase
     .from('books')
     .select('id, shamela_id, r2_key, title_ar, title_en, title, author, categories, category, description, language, year, pages, drive_file_id, drive_preview_url, cover_url, source_link, imported_at')
@@ -155,6 +312,10 @@ export async function getBook(id) {
 }
 
 export async function getCategories() {
+  const catalog = await loadR2Catalog();
+  if (catalog && catalog.length > 0) {
+    return buildCategoryOptions(catalog);
+  }
   if (!isSupabaseConfigured) return [];
   const { data, error } = await supabase
     .from('books')
