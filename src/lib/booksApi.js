@@ -96,8 +96,25 @@ async function loadR2Catalog() {
         catalogMemory = cached.rows.map(hydrateCatalogRow);
         return catalogMemory;
       }
-      const res = await fetch(`${r2PublicUrl}/books/catalog.json`, { cache: 'force-cache' });
-      if (!res.ok) {
+      const urls = [];
+      if (typeof window !== 'undefined' && /^https?:/i.test(window.location?.protocol || '')) {
+        urls.push('/r2/books/catalog.json');
+      }
+      if (r2PublicUrl) urls.push(`${r2PublicUrl}/books/catalog.json`);
+
+      let res = null;
+      for (const u of urls) {
+        try {
+          const r = await fetch(u, { cache: 'force-cache' });
+          if (r.ok) {
+            res = r;
+            break;
+          }
+        } catch {
+          /* try next URL */
+        }
+      }
+      if (!res) {
         if (cached?.rows?.length) {
           catalogMemory = cached.rows.map(hydrateCatalogRow);
           return catalogMemory;

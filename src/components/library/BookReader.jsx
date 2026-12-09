@@ -47,6 +47,7 @@ export default function BookReader({ book }) {
   const [embedFailed, setEmbedFailed] = useState(false);
   const [pageCount, setPageCount] = useState(0);
   const [r2PageCount, setR2PageCount] = useState(0);
+  const [textLoading, setTextLoading] = useState(false);
   const [meaning, setMeaning] = useState(null); // { word, context } when the panel is open
   const [currentPage, setCurrentPage] = useState(1);
   const [jumpPage, setJumpPage] = useState(null);
@@ -173,29 +174,38 @@ export default function BookReader({ book }) {
     setPageCount(0);
     setR2PageCount(0);
     setEmbedFailed(false);
-    if (!book?.id) return undefined;
+    if (!book?.id) {
+      setTextLoading(false);
+      return undefined;
+    }
     let alive = true;
+    const willFetchR2 = Boolean(isR2Configured && (book.r2_key || book.shamela_id || book.id));
+    setTextLoading(willFetchR2 || isSupabaseConfigured);
 
-    if (isR2Configured && (book.r2_key || book.shamela_id || book.id)) {
-      fetchBookFromR2(book.id, { r2Key: book.r2_key, shamelaId: book.shamela_id }).then((r2) => {
-        if (!alive || !r2?.totalPages) return;
-        setR2PageCount(r2.totalPages);
-        if (book.r2_key || !previewUrl) setMode('text');
-      });
-    }
+    const r2Promise = willFetchR2
+      ? fetchBookFromR2(book.id, { r2Key: book.r2_key, shamelaId: book.shamela_id }).then((r2) => {
+          if (!alive || !r2?.totalPages) return;
+          setR2PageCount(r2.totalPages);
+          if (book.r2_key || !previewUrl) setMode('text');
+        })
+      : Promise.resolve();
 
-    if (isSupabaseConfigured) {
-      supabase
-        .from('book_pages')
-        .select('id', { count: 'exact', head: true })
-        .eq('book_id', book.id)
-        .then(({ count, error }) => {
-          if (!alive || error) return;
-          const cnt = count || 0;
-          setPageCount(cnt);
-          if (cnt > 0 && !previewUrl) setMode('text');
-        });
-    }
+    const sbPromise = isSupabaseConfigured
+      ? supabase
+          .from('book_pages')
+          .select('id', { count: 'exact', head: true })
+          .eq('book_id', book.id)
+          .then(({ count, error }) => {
+            if (!alive || error) return;
+            const cnt = count || 0;
+            setPageCount(cnt);
+            if (cnt > 0 && !previewUrl) setMode('text');
+          })
+      : Promise.resolve();
+
+    Promise.allSettled([r2Promise, sbPromise]).then(() => {
+      if (alive) setTextLoading(false);
+    });
 
     return () => {
       alive = false;
@@ -530,7 +540,25 @@ export default function BookReader({ book }) {
               theme={theme}
             />
           </div>
-        ) : embedFailed || !previewUrl ? (
+        ) : mode === 'text' && textLoading ? (
+          <div className="text-center space-y-3 py-12">
+            <div className="w-8 h-8 border-2 border-emerald-700 border-t-transparent rounded-full animate-spin mx-auto" />
+            <p className="text-xs text-ink-text-muted">{tx('جارٍ تحميل نص الكتاب...', 'Loading book text...')}</p>
+          </div>
+        ) : !previewUrl ? (
+          <div className="max-w-md w-full p-8 rounded-[14px] bg-paper-white border border-sand-border text-center shadow-manuscript space-y-3">
+            <Icon name="menu_book" className="text-4xl text-brass-gold-500" />
+            <h4 className="font-serif text-lg font-semibold text-ink-green-900">
+              {tx('تعذر تحميل نص الكتاب حالياً', 'Book text currently unavailable')}
+            </h4>
+            <p className="text-xs text-ink-text-secondary leading-relaxed">
+              {tx(
+                'لم نتمكن من تحميل صفحات هذا الكتاب الآن. يرجى المحاولة مرة أخرى بعد قليل.',
+                'We could not load the pages for this book right now. Please try again in a moment.'
+              )}
+            </p>
+          </div>
+        ) : embedFailed ? (
           fallbackCard
         ) : mode === 'embed' ? (
           <object

@@ -85,6 +85,15 @@ function buildCandidateUrls(bookOrId, options = {}) {
     if (u && !candidates.includes(u)) candidates.push(u);
   };
 
+  // Same-origin /r2 proxy avoids R2 CORS/CSP issues on Vercel & Vite dev server.
+  if (typeof window !== 'undefined' && /^https?:/i.test(window.location?.protocol || '')) {
+    if (r2Key && !/^https?:\/\//i.test(r2Key)) {
+      pushUnique(`/r2/${String(r2Key).replace(/^\/+/, '')}`);
+    }
+    if (shamelaId) pushUnique(`/r2/books/${encodeURIComponent(String(shamelaId))}.json`);
+    if (id) pushUnique(`/r2/books/${encodeURIComponent(String(id))}.json`);
+  }
+
   if (r2Key) pushUnique(r2BookUrl(id, r2Key));
   if (shamelaId) pushUnique(r2BookJsonUrl(shamelaId));
   if (id) pushUnique(r2BookJsonUrl(id));
