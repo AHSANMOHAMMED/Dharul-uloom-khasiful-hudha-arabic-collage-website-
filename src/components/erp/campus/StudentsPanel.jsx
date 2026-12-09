@@ -17,7 +17,7 @@ function compareIndexNo(a, b) {
   return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' });
 }
 
-function Directory() {
+export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
   const { t } = useLang();
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
@@ -122,6 +122,21 @@ function Directory() {
       admission_no: s.student_details?.admission_no || '',
     })));
 
+  if (selected) {
+    return (
+      <StudentDetail
+        fullPage
+        student={selected}
+        initialTab={initialDetailTab}
+        backLabel={backLabel}
+        onClose={() => setSelected(null)}
+        onChanged={() => {
+          reload();
+        }}
+      />
+    );
+  }
+
   return (
     <Card
       title={`${t('Student directory', 'دليل الطلاب')} (${rows.length}) · ${t('Arrears', 'المتأخرات')}: ${formatMoney(totalArrears)}`}
@@ -224,15 +239,6 @@ function Directory() {
           </>
         )}
       </AsyncView>
-      {selected && (
-        <StudentDetail
-          student={selected}
-          onClose={() => setSelected(null)}
-          onChanged={() => {
-            reload();
-          }}
-        />
-      )}
     </Card>
   );
 }

@@ -8,6 +8,7 @@ import FeeGenerate from './FeeGenerate';
 import FeeSetup from './FeeSetup';
 import FeeConcessions from './FeeConcessions';
 import FeeOutstanding from './FeeOutstanding';
+import { Directory as StudentDirectory } from '../campus/StudentsPanel';
 import { useUrlState } from '../../../lib/useTabParam';
 
 export default function FeeManagement({ embedded = false }) {
@@ -28,6 +29,7 @@ export default function FeeManagement({ embedded = false }) {
   const tabs = [
     ...(canManageFees ? [{ id: 'receive', label: t('Receive payment', 'استلام دفعة') }] : []),
     { id: 'overview', label: t('Overview', 'نظرة عامة') },
+    { id: 'students', label: t('Student overview', 'نظرة عامة للطلاب') },
     { id: 'invoices', label: t('Invoices', 'الفواتير') },
     ...(canManageFees ? [{ id: 'generate', label: t('Generate invoices', 'إنشاء الفواتير') }] : []),
     { id: 'setup', label: t('Fee setup', 'إعداد الرسوم') },
@@ -49,6 +51,12 @@ export default function FeeManagement({ embedded = false }) {
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       {tab === 'receive' && <FeeReceive />}
       {tab === 'overview' && <FeeOverview />}
+      {tab === 'students' && (
+        <StudentDirectory
+          initialDetailTab="fees"
+          backLabel={t('Back to Student Overview', 'العودة إلى نظرة الطلاب')}
+        />
+      )}
       {tab === 'invoices' && <FeeInvoices studentId={studentFilter} onClearStudent={clearStudent} />}
       {tab === 'generate' && <FeeGenerate />}
       {tab === 'setup' && <FeeSetup />}

@@ -436,7 +436,7 @@ function AdminControls({ student, onChanged }) {
   );
 }
 
-export default function StudentDetail({ student, initialTab = null, onClose, onChanged }) {
+export default function StudentDetail({ student, initialTab = null, fullPage = false, backLabel = null, onClose, onChanged }) {
   const { t } = useLang();
   const auth = useAuth();
   const defaultTab = initialTab || ((auth.isFinanceViewer || auth.isFeeStaff) ? 'fees' : 'record');
@@ -444,8 +444,9 @@ export default function StudentDetail({ student, initialTab = null, onClose, onC
   if (!student) return null;
   const canEdit = auth.isAcademicAdmin || auth.isAdmissionsStaff;
   const canTransition = auth.isAdmin || auth.isPrincipal || auth.isVP;
-  return (
-    <WideModal open title={student.full_name || student.email} onClose={onClose}>
+
+  const content = (
+    <div className="space-y-4">
       <KeyValue items={[
         [t('Index', 'الرقم'), student.index_number],
         [t('Class', 'الصف'), student.class_number],
@@ -474,6 +475,35 @@ export default function StudentDetail({ student, initialTab = null, onClose, onC
       {tab === 'account' && (
         <AdminControls student={student} onChanged={onChanged} />
       )}
+    </div>
+  );
+
+  if (fullPage) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+              ← {backLabel || t('Back to Students', 'العودة إلى الطلاب')}
+            </Button>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">{student.full_name || student.email}</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {student.index_number ? `${t('Index', 'الرقم')}: ${student.index_number}` : ''}
+                {student.index_number && student.class_number ? ' · ' : ''}
+                {student.class_number ? `${t('Class', 'الصف')}: ${student.class_number}` : ''}
+              </p>
+            </div>
+          </div>
+        </div>
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <WideModal open title={student.full_name || student.email} onClose={onClose}>
+      {content}
     </WideModal>
   );
 }

@@ -17,12 +17,16 @@ const MessInventoryPanel = lazy(() => import('../../components/erp/campus/MessIn
 const ReportsPanel = lazy(() => import('../../components/erp/ops/ReportsPanel'));
 const AnalyticsPanel = lazy(() => import('../../components/erp/ops/AnalyticsPanel'));
 const AuditLogPanel = lazy(() => import('../../components/erp/finance/AuditLogPanel'));
+const StudentsPanel = lazy(() => import('../../components/erp/campus/StudentsPanel'));
+const StaffHrPanel = lazy(() => import('../../components/erp/campus/StaffHrPanel'));
 
 export default function TreasurerPortal() {
   const tabs = [
     { id: 'today', label_en: 'Today & Reminders', label_ar: 'اليوم والتذكيرات', icon: 'today', group: 'Daily Desk', group_ar: 'المكتب اليومي', embed: FinanceTodayPanel },
     { id: 'overview', label_en: 'Finance Overview', label_ar: 'نظرة مالية عامة', icon: 'dashboard', group: 'Daily Desk', group_ar: 'المكتب اليومي', embed: ErpDashboard },
     { id: 'fees', label_en: 'Student Fees & Receipts', label_ar: 'رسوم الطلاب والإيصالات', icon: 'payments', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: FeeManagement, embedProps: { embedded: true } },
+    { id: 'students', label_en: 'Students & Arrears', label_ar: 'الطلاب والمتأخرات', icon: 'groups', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: StudentsPanel },
+    { id: 'staff', label_en: 'Staff & Advances', label_ar: 'الموظفون والسلف', icon: 'badge', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: StaffHrPanel },
     { id: 'financehub', label_en: 'Invoices, Quotes & Hub', label_ar: 'الفواتير وعروض الأسعار', icon: 'hub', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: FinanceHubPanel },
     { id: 'bankrecon', label_en: 'Bank Reconciliation', label_ar: 'المطابقة البنكية', icon: 'account_balance', group: 'Fees & Billing', group_ar: 'الرسوم والفوترة', embed: BankReconPanel },
     { id: 'accounting', label_en: 'Accounting & Ledger', label_ar: 'المحاسبة ودفتر الأستاذ', icon: 'menu_book', group: 'Treasury & Ledger', group_ar: 'الخزينة والمحاسبة', embed: AccountingPanel },
