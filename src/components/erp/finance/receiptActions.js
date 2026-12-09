@@ -19,7 +19,8 @@ export function allocateOldestFirst(months, amount) {
     const bal = Math.max(cents(m.balance), 0);
     const take = Math.min(left, bal);
     left -= take;
-    return { ...m, paid_now: take / 100, balance_after: (bal - take) / 100 };
+    const paidNow = take / 100;
+    return { ...m, paid_now: paidNow, balance_after: (bal - take) / 100, status_after: statusAfterPayment(m, paidNow) };
   });
   return { rows, unallocated: left / 100 };
 }
@@ -43,10 +44,81 @@ export function buildSplitAllocations(months, allocationMap = {}) {
       ...m,
       paid_now: validTake / 100,
       balance_after: Math.max(0, balCents - validTake) / 100,
+      status_after: statusAfterPayment(m, validTake / 100),
       invalid,
     };
   });
   return { rows, allocations, totalAmount: totalCents / 100, hasError };
+}
+
+export function statusAfterPayment(monthRow, paidNow = 0) {
+  const due = cents(monthRow?.total_due ?? monthRow?.balance ?? 0);
+  const alreadyPaid = cents(monthRow?.paid ?? monthRow?.paid_amount ?? 0);
+  const nowCents = cents(paidNow);
+  const totalPaid = alreadyPaid + nowCents;
+  if (due > 0 && totalPaid >= due) return 'paid';
+  if (totalPaid > 0) return 'partial';
+  return 'unpaid';
+}
+
+/**
+ * Distribute a lump-sum payment amount across a chosen subset of open months.
+ * strategy: 'oldest' (chronological fill) | 'equal' (even split capped by each month's balance).
+ */
+export function distributeSplitAcrossMonths(selectedMonths, amount, strategy = 'oldest') {
+  const sorted = [...(selectedMonths || [])].sort(
+    (a, b) => String(a.month).localeCompare(String(b.month)) || String(a.due_date || '').localeCompare(String(b.due_date || '')),
+  );
+  const maxCents = sorted.reduce((s, m) => s + Math.max(cents(m.balance), 0), 0);
+  let left = Math.min(Math.max(cents(amount), 0), maxCents);
+  const map = {};
+
+  if (strategy === 'equal' && sorted.length > 0 && left > 0) {
+    const remaining = new Map(sorted.map((m) => [m.fee_id, Math.max(cents(m.balance), 0)]));
+    const alloc = new Map(sorted.map((m) => [m.fee_id, 0]));
+    while (left > 0) {
+      const open = sorted.filter((m) => remaining.get(m.fee_id) > 0);
+      if (!open.length) break;
+      const share = Math.floor(left / open.length);
+      if (share === 0) {
+        for (const m of open) {
+          if (left <= 0) break;
+          const cap = remaining.get(m.fee_id);
+          const take = Math.min(1, cap);
+          alloc.set(m.fee_id, alloc.get(m.fee_id) + take);
+          remaining.set(m.fee_id, cap - take);
+          left -= take;
+        }
+        break;
+      }
+      let moved = 0;
+      for (const m of open) {
+        const cap = remaining.get(m.fee_id);
+        const take = Math.min(share, cap);
+        alloc.set(m.fee_id, alloc.get(m.fee_id) + take);
+        remaining.set(m.fee_id, cap - take);
+        left -= take;
+        moved += take;
+      }
+      if (moved === 0) break;
+    }
+    sorted.forEach((m) => {
+      const c = alloc.get(m.fee_id) || 0;
+      if (c > 0) map[m.fee_id] = (c / 100).toFixed(2);
+    });
+    return map;
+  }
+
+  for (const m of sorted) {
+    if (left <= 0) break;
+    const bal = Math.max(cents(m.balance), 0);
+    const take = Math.min(left, bal);
+    if (take > 0) {
+      map[m.fee_id] = (take / 100).toFixed(2);
+      left -= take;
+    }
+  }
+  return map;
 }
 
 export function openReceiptPdf(token, { download = false } = {}) {

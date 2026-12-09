@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, Field, Icon, Input, Modal, PageHeader, Select, StatusBadge, Table, Tabs, useAsync, useLang } from '../ui';
-import { deleteRow, downloadCsv, formatDate, insertRow, query, queryAll, rpc, today, updateRow } from '../../../lib/erp/rpc';
+import { deleteRow, downloadCsv, formatDate, formatMoney, insertRow, query, queryAll, rpc, today, updateRow } from '../../../lib/erp/rpc';
+import { ClassSelect } from './common';
 import { useAction } from './hooks';
 import StaffRecord from './StaffRecord';
 import { useUrlState } from '../../../lib/useTabParam';
@@ -10,59 +11,204 @@ import { appConfirm, appPrompt } from '../../../lib/appDialog';
 const ATT = ['present', 'half_day', 'leave', 'absent', 'holiday'];
 const ATT_LABEL = { present: ['Present', 'حاضر'], half_day: ['Half day', 'نصف يوم'], leave: ['Leave', 'إجازة'], absent: ['Absent', 'غائب'], holiday: ['Holiday', 'عطلة'] };
 
+function compareIndexNo(a, b) {
+  const sa = String(a || '').trim();
+  const sb = String(b || '').trim();
+  if (!sa && !sb) return 0;
+  if (!sa) return 1;
+  if (!sb) return -1;
+  return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' });
+}
+
 function Directory() {
   const { t } = useLang();
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
+  const [cls, setCls] = useState('');
+  const [arrearsOnly, setArrearsOnly] = useState(false);
+  const [sortBy, setSortBy] = useState('index_no');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [selectedId, setSelectedId] = useState(null);
-  const [state, reload] = useAsync(
-    () => queryAll('profiles', (b) =>
-      b.select('id, full_name, email, phone, account_type, role, is_approved, assigned_tutor_role, created_at, staff_hr(employee_no, department, job_title, status, employment_type)')
-        .in('account_type', ['tutor', 'staff']).order('full_name').order('id'),
-      { pageSize: 400, maxRows: 20000 }),
-    []
-  );
+
+  const [state, reload] = useAsync(async () => {
+    const [profiles, advances] = await Promise.all([
+      queryAll(
+        'profiles',
+        (b) =>
+          b.select('id, full_name, email, phone, index_number, class_number, account_type, role, is_approved, assigned_tutor_role, extra_roles, created_at, staff_hr(employee_no, department, job_title, status, employment_type)')
+            .in('account_type', ['tutor', 'staff'])
+            .order('index_number', { ascending: true, nullsFirst: false })
+            .order('full_name')
+            .order('id'),
+        { pageSize: 400, maxRows: 20000 },
+      ),
+      queryAll(
+        'staff_advances',
+        (b) => b.select('profile_id, amount, recovered_amount').eq('status', 'active'),
+        { pageSize: 500, maxRows: 20000 },
+      ).catch(() => []),
+    ]);
+
+    const arrearsMap = {};
+    (advances || []).forEach((a) => {
+      const bal = Math.max(0, Number(a.amount || 0) - Number(a.recovered_amount || 0));
+      if (bal > 0) arrearsMap[a.profile_id] = (arrearsMap[a.profile_id] || 0) + bal;
+    });
+
+    return (profiles || []).map((p) => {
+      const hr = (Array.isArray(p.staff_hr) ? p.staff_hr[0] : p.staff_hr) || null;
+      return {
+        ...p,
+        _hr: hr,
+        _indexNo: p.index_number || hr?.employee_no || '',
+        _arrears: Math.round((arrearsMap[p.id] || 0) * 100) / 100,
+      };
+    });
+  }, []);
+
+  const hrOf = (p) => p._hr || (Array.isArray(p.staff_hr) ? p.staff_hr[0] : p.staff_hr) || null;
+
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (state.data || []).filter((p) => {
+    const filtered = (state.data || []).filter((p) => {
       if (type && p.account_type !== type) return false;
+      if (cls && String(p.class_number || '') !== cls) return false;
+      if (arrearsOnly && p._arrears <= 0) return false;
       if (!needle) return true;
-      const hr = Array.isArray(p.staff_hr) ? p.staff_hr[0] : p.staff_hr;
-      return [p.full_name, p.email, p.phone, hr?.employee_no, hr?.department, hr?.job_title].some((v) => (v || '').toLowerCase().includes(needle));
+      const hr = hrOf(p);
+      return [p.full_name, p.email, p.phone, p.index_number, hr?.employee_no, hr?.department, hr?.job_title]
+        .some((v) => (v || '').toLowerCase().includes(needle));
     });
-  }, [state.data, q, type]);
-  const hrOf = (p) => (Array.isArray(p.staff_hr) ? p.staff_hr[0] : p.staff_hr) || null;
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'arrears_desc') {
+        return b._arrears - a._arrears || compareIndexNo(a._indexNo, b._indexNo);
+      }
+      if (sortBy === 'class_index') {
+        return (Number(a.class_number || 999) - Number(b.class_number || 999)) || compareIndexNo(a._indexNo, b._indexNo);
+      }
+      if (sortBy === 'name') {
+        return String(a.full_name || '').localeCompare(String(b.full_name || ''));
+      }
+      return compareIndexNo(a._indexNo, b._indexNo) || String(a.full_name || '').localeCompare(String(b.full_name || ''));
+    });
+  }, [state.data, q, type, cls, arrearsOnly, sortBy]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [q, type, cls, arrearsOnly, sortBy, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = useMemo(
+    () => rows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [rows, safePage, pageSize],
+  );
+  const totalArrears = useMemo(
+    () => rows.reduce((s, r) => s + Number(r._arrears || 0), 0),
+    [rows],
+  );
+
   const selected = (state.data || []).find((p) => p.id === selectedId);
   const exportCsv = () => downloadCsv('employees.csv', rows.map((p) => {
     const hr = hrOf(p) || {};
-    return { employee_no: hr.employee_no, name: p.full_name, email: p.email, phone: p.phone, type: p.account_type, department: hr.department, job_title: hr.job_title, status: hr.status, roles: [p.assigned_tutor_role, ...(p.extra_roles || [])].filter((x) => x && x !== 'none').join(' ') };
+    return {
+      index_no: p._indexNo,
+      employee_no: hr.employee_no,
+      class: p.class_number || '',
+      name: p.full_name,
+      email: p.email,
+      phone: p.phone,
+      type: p.account_type,
+      department: hr.department,
+      job_title: hr.job_title,
+      advance_arrears: p._arrears,
+      status: hr.status,
+      roles: [p.assigned_tutor_role, ...(p.extra_roles || [])].filter((x) => x && x !== 'none').join(' '),
+    };
   }));
+
   return (
-    <Card title={`${t('Employees', 'الموظفون')} (${rows.length})`} actions={<><Button size="sm" variant="secondary" onClick={exportCsv} disabled={!rows.length}>{t('CSV', 'CSV')}</Button><Button size="sm" variant="secondary" onClick={reload}>{t('Refresh', 'تحديث')}</Button></>}>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search name, no., department…', 'ابحث…')} />
+    <Card
+      title={`${t('Employees', 'الموظفون')} (${rows.length}) · ${t('Advance arrears', 'متأخرات السلف')}: ${formatMoney(totalArrears)}`}
+      actions={<><Button size="sm" variant="secondary" onClick={exportCsv} disabled={!rows.length}>{t('CSV', 'CSV')}</Button><Button size="sm" variant="secondary" onClick={reload}>{t('Refresh', 'تحديث')}</Button></>}
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search name, index, no., dept…', 'ابحث…')} />
         <Select value={type} onChange={(e) => setType(e.target.value)} placeholder={t('Tutors & staff', 'المعلمون والموظفون')} options={[
           { value: 'tutor', label: t('Tutors', 'المعلمون') }, { value: 'staff', label: t('Non-teaching staff', 'الموظفون') },
         ]} />
+        <ClassSelect value={cls} onChange={setCls} allLabel={t('All classes', 'كل الصفوف')} />
+        <Select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          options={[
+            { value: 'index_no', label: t('Sort: Index / Emp No', 'ترتيب: الرقم الوظيفي') },
+            { value: 'class_index', label: t('Sort: Class & Index No', 'ترتيب: الصف والرقم') },
+            { value: 'arrears_desc', label: t('Sort: Arrears (high → low)', 'ترتيب: المتأخرات') },
+            { value: 'name', label: t('Sort: Name', 'ترتيب: الاسم') },
+          ]}
+        />
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-gray-300 px-2">
+          <input
+            type="checkbox"
+            checked={arrearsOnly}
+            onChange={(e) => setArrearsOnly(e.target.checked)}
+            className="accent-emerald-700"
+          />
+          {t('With arrears only', 'ذوو المتأخرات فقط')}
+        </label>
       </div>
       <AsyncView state={state}>
         {() => (
-          <Table rows={rows} empty={t('No employees.', 'لا يوجد موظفون.')} columns={[
-            { key: 'no', label: t('No.', 'الرقم'), render: (p) => hrOf(p)?.employee_no || '—' },
-            { key: 'full_name', label: t('Name', 'الاسم'), render: (p) => <button type="button" className="text-emerald-300 hover:underline text-start" onClick={() => setSelectedId(p.id)}>{p.full_name || p.email}</button> },
-            { key: 'account_type', label: t('Type', 'النوع') },
-            { key: 'job', label: t('Department / title', 'القسم / المسمى'), render: (p) => [hrOf(p)?.department, hrOf(p)?.job_title].filter(Boolean).join(' · ') || '—' },
-            { key: 'roles', label: t('Roles', 'الأدوار'), render: (p) => (
-              <div className="flex flex-wrap gap-1">
-                {p.role !== 'user' && <Badge tone="red">{p.role}</Badge>}
-                {p.assigned_tutor_role && p.assigned_tutor_role !== 'none' && <Badge tone="blue">{p.assigned_tutor_role}</Badge>}
-                {(p.extra_roles || []).map((r) => <Badge key={r}>{r}</Badge>)}
+          <>
+            <Table rows={pageRows} empty={t('No employees.', 'لا يوجد موظفون.')} columns={[
+              { key: 'no', label: t('Index / No.', 'الرقم'), render: (p) => <span className="font-mono text-xs">{p._indexNo || '—'}</span> },
+              { key: 'full_name', label: t('Name', 'الاسم'), render: (p) => <button type="button" className="text-emerald-300 hover:underline text-start font-medium" onClick={() => setSelectedId(p.id)}>{p.full_name || p.email}</button> },
+              { key: 'class_number', label: t('Class', 'الصف'), render: (p) => p.class_number || '—' },
+              { key: 'account_type', label: t('Type', 'النوع') },
+              { key: 'job', label: t('Department / title', 'القسم / المسمى'), render: (p) => [hrOf(p)?.department, hrOf(p)?.job_title].filter(Boolean).join(' · ') || '—' },
+              {
+                key: 'arrears',
+                label: t('Arrears', 'المتأخرات'),
+                render: (p) => p._arrears > 0 ? <Badge tone="amber">{formatMoney(p._arrears)}</Badge> : <Badge tone="green">{t('Clear', 'خالص')}</Badge>,
+              },
+              { key: 'roles', label: t('Roles', 'الأدوار'), render: (p) => (
+                <div className="flex flex-wrap gap-1">
+                  {p.role !== 'user' && <Badge tone="red">{p.role}</Badge>}
+                  {p.assigned_tutor_role && p.assigned_tutor_role !== 'none' && <Badge tone="blue">{p.assigned_tutor_role}</Badge>}
+                  {(p.extra_roles || []).map((r) => <Badge key={r}>{r}</Badge>)}
+                </div>
+              ) },
+              { key: 'status', label: t('Status', 'الحالة'), render: (p) => (hrOf(p) ? <StatusBadge status={hrOf(p).status} /> : <Badge>{t('no record', 'بدون سجل')}</Badge>) },
+              { key: 'is_approved', label: t('Access', 'الوصول'), render: (p) => (p.is_approved ? <Badge tone="green">{t('approved', 'معتمد')}</Badge> : <Badge tone="amber">{t('pending', 'معلق')}</Badge>) },
+              { key: 'act', label: '', render: (p) => <Button size="sm" variant="ghost" onClick={() => setSelectedId(p.id)}>{t('Open', 'فتح')}</Button> },
+            ]} />
+            {rows.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs text-slate-600 dark:text-gray-400">
+                <div className="flex items-center gap-2">
+                  <span>
+                    {t('Showing', 'عرض')} {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, rows.length)} {t('of', 'من')} {rows.length}
+                  </span>
+                  <Select
+                    value={String(pageSize)}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    options={[25, 50, 100].map((n) => ({ value: String(n), label: `${n} / ${t('page', 'صفحة')}` }))}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                    {t('Previous', 'السابق')}
+                  </Button>
+                  <span>{t('Page', 'صفحة')} {safePage} / {totalPages}</span>
+                  <Button size="sm" variant="secondary" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                    {t('Next', 'التالي')}
+                  </Button>
+                </div>
               </div>
-            ) },
-            { key: 'status', label: t('Status', 'الحالة'), render: (p) => (hrOf(p) ? <StatusBadge status={hrOf(p).status} /> : <Badge>{t('no record', 'بدون سجل')}</Badge>) },
-            { key: 'is_approved', label: t('Access', 'الوصول'), render: (p) => (p.is_approved ? <Badge tone="green">{t('approved', 'معتمد')}</Badge> : <Badge tone="amber">{t('pending', 'معلق')}</Badge>) },
-            { key: 'act', label: '', render: (p) => <Button size="sm" variant="ghost" onClick={() => setSelectedId(p.id)}>{t('Open', 'فتح')}</Button> },
-          ]} />
+            )}
+          </>
         )}
       </AsyncView>
       {selected && <StaffRecord key={selected.id} employee={selected} onClose={() => setSelectedId(null)} onChanged={reload} />}

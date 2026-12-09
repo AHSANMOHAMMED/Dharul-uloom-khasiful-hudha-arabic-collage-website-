@@ -43,7 +43,7 @@ function useTaskError() {
       const msg = dbMessage(e);
       if (/Move the task to Review/i.test(msg)) return t('Move the task to Review — the person who assigned it marks it Done', 'انقل المهمة إلى المراجعة — من أسندها هو من يعلّمها منجزة');
       if (/Only the task owner can edit/i.test(msg)) return t('Only the task owner can edit task details', 'تعديل تفاصيل المهمة لصاحبها فقط');
-      if (/assign tasks to others/i.test(msg)) return t('Only the principal / administrators assign tasks to others', 'إسناد المهام للآخرين للمدير / المسؤولين فقط');
+      if (/assign tasks to others/i.test(msg)) return t('Only authorized staff, the principal, or administrators assign tasks to others', 'إسناد المهام للآخرين للمخولين أو المدير أو المسؤولين فقط');
       return msg;
     },
     [t],
@@ -159,7 +159,7 @@ function NewTaskModal({ ctx, onClose, onSaved, defaults }) {
     setBusy(true);
     try {
       const row = fromForm(form);
-      if (!ctx.isGov) row.assignee_id = ctx.userId;
+      if (!ctx.canAssignTasks) row.assignee_id = ctx.userId;
       const created = await createTask({ ...row, status: 'todo', position: 0 });
       toast.success(t('Task created', 'تم إنشاء المهمة'));
       onSaved(created);
@@ -184,7 +184,7 @@ function NewTaskModal({ ctx, onClose, onSaved, defaults }) {
       <TaskFields
         form={form}
         set={set}
-        canAssignOthers={ctx.isGov}
+        canAssignOthers={ctx.canAssignTasks}
         userId={ctx.userId}
         staff={ctx.staff}
         duties={ctx.duties}
@@ -367,7 +367,7 @@ function TaskModal({ task, ctx, people, onClose, onChanged, onDeleted, onMoveSta
       {tab === 'details' && (
         <>
           {!canEdit && <p className="text-xs text-gray-500">{t('Only the person who created this task can edit its details. You can move it on the board.', 'تعديل التفاصيل لمن أنشأ المهمة فقط. يمكنك تحريكها على اللوحة.')}</p>}
-          <TaskFields form={form} set={set} canAssignOthers={ctx.isGov} userId={ctx.userId} staff={ctx.staff} duties={ctx.duties} meetings={ctx.meetings} holdersMap={ctx.holdersMap} readOnly={!canEdit} />
+          <TaskFields form={form} set={set} canAssignOthers={ctx.canAssignTasks} userId={ctx.userId} staff={ctx.staff} duties={ctx.duties} meetings={ctx.meetings} holdersMap={ctx.holdersMap} readOnly={!canEdit} />
         </>
       )}
       {tab === 'comments' && <CommentsTab task={task} people={people} />}
@@ -432,7 +432,7 @@ function TaskCard({ task, people, canMove, canReview, onOpen, onMove, onDragStar
 export default function TaskBoard() {
   const { t, lang } = useLang();
   const [params, setParams] = useSearchParams();
-  const { user, isGov } = useGovernance();
+  const { user, isGov, canAssignTasks } = useGovernance();
   const userId = user?.id;
   const staff = useStaff();
   const errText = useTaskError();
@@ -441,7 +441,7 @@ export default function TaskBoard() {
   const [holders] = useAsync(() => activeHoldersByDuty(), []);
   const meetingFromUrl = params.get('meeting') || '';
   const scopeFromUrl = params.get('scope');
-  const [scope, setScope] = useState(scopeFromUrl === 'mine' || scopeFromUrl === 'all' ? scopeFromUrl : isGov ? 'all' : 'mine');
+  const [scope, setScope] = useState(scopeFromUrl === 'mine' || scopeFromUrl === 'all' ? scopeFromUrl : (isGov || canAssignTasks) ? 'all' : 'mine');
   const [filters, setFilters] = useState({ assignee: '', duty: '', week: '', meeting: meetingFromUrl, priority: '' });
   const [tasks, setTasks] = useState([]);
   const [people, setPeople] = useState({});
@@ -512,6 +512,7 @@ export default function TaskBoard() {
 
   const ctx = {
     isGov,
+    canAssignTasks,
     userId,
     staff,
     duties: duties.data || [],

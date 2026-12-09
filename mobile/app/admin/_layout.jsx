@@ -12,6 +12,8 @@ export default function AdminLayout() {
         { name: 'alerts', title: 'tabs.alerts', icon: 'notifications-outline' },
         { name: 'settings', title: 'tabs.settings', icon: 'settings-outline' },
         { name: 'features', title: 'Role Features', icon: 'options-outline', hidden: true },
+        { name: 'users', title: 'Users & Roles', icon: 'people-outline', hidden: true },
+        { name: 'audit', title: 'Audit Log', icon: 'shield-checkmark-outline', hidden: true },
       ]}
     />
   );

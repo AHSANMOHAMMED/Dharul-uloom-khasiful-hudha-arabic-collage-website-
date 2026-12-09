@@ -76,7 +76,7 @@ const MODULES = [
     show: (a) => a.isHrStaff || a.isFinanceViewer,
     load: () => import('../../components/erp/finance/PayrollPanel') },
   { id: 'hr', label: (t) => t('HR & Staff', 'الموارد البشرية'), icon: 'groups', group: 'people',
-    show: (a) => a.isHrStaff || a.isPrincipal || a.isVP,
+    show: (a) => a.isHrStaff || a.isPrincipal || a.isVP || a.isFinanceViewer,
     load: () => import('../../components/erp/campus/StaffHrPanel') },
   { id: 'hostel', label: (t) => t('Hostel', 'السكن'), icon: 'apartment', group: 'campus',
     show: (a) => a.isHostelStaff,
@@ -102,8 +102,11 @@ const MODULES = [
   { id: 'pettycash', label: (t) => t('Petty cash', 'النثرية'), icon: 'account_balance_wallet', group: 'governance',
     show: (a) => a.isFinanceViewer || a.isAdmin || a.isPrincipal,
     load: () => import('../../components/erp/governance/PettyCashPanel') },
+  { id: 'principal_audit', label: (t) => t('Governance Audit', 'سجل تدقيق الإدارة'), icon: 'policy', group: 'governance',
+    show: (a) => a.isAdmin || a.isPrincipal || a.isVP,
+    load: () => import('../../components/erp/governance/PrincipalAuditPanel') },
   { id: 'audit', label: (t) => t('Audit Log', 'سجل التدقيق'), icon: 'history_edu', group: 'admin',
-    show: (a) => a.isAdmin || a.isFinanceStaff,
+    show: (a) => a.isAdmin || a.isPrincipal || a.isFinanceStaff,
     load: () => import('../../components/erp/finance/AuditLogPanel') },
   // SaaS / feature control lives on /platform (separate Super Admin console).
 ];

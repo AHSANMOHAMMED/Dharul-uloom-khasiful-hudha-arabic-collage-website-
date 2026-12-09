@@ -97,7 +97,7 @@ function TaskCard({ task, showAssignee, busy, onMove }) {
 function AddTaskModal({ visible, initialMeetingId, onClose, onCreated }) {
   const { t, lang } = useI18n();
   const { user, caps } = useAuth();
-  const canAssignOthers = !!caps?.isGovernance;
+  const canAssignOthers = !!(caps?.canAssignTasks || caps?.isGovernance);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState('normal');
@@ -351,7 +351,7 @@ export default function TasksBoard() {
           })}
         </View>
         <Row style={styles.between}>
-          <Button small variant="gold" icon="add-outline" title={caps.isGovernance ? t('task.create') : t('task.addOwn')} onPress={() => setAdding(true)} />
+          <Button small variant="gold" icon="add-outline" title={(caps.canAssignTasks || caps.isGovernance) ? t('task.create') : t('task.addOwn')} onPress={() => setAdding(true)} />
           <TextInput
             value={search}
             onChangeText={setSearch}

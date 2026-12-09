@@ -27,6 +27,24 @@ export default function DashboardView() {
           onPress={() => router.push('/analytics')}
         />
       ) : null}
+      {caps.canManageUsers ? (
+        <ListItem
+          icon="people-circle-outline"
+          iconColor={colors.primary}
+          title="Users, Verification & Multi-Roles"
+          subtitle="Create Parent/Staff accounts, verify joiners, assign roles & task auth"
+          onPress={() => router.push('/admin/users')}
+        />
+      ) : null}
+      {caps.canViewAuditLog ? (
+        <ListItem
+          icon="shield-checkmark-outline"
+          iconColor={colors.info}
+          title="Principal Audit Log"
+          subtitle="User creations, role grants, task auth & fee changes"
+          onPress={() => router.push('/admin/audit')}
+        />
+      ) : null}
       {caps.isAdmin ? (
         <ListItem
           icon="options-outline"

@@ -1,5 +1,27 @@
+import { createClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { getSiteOrgSlug } from './siteOrg';
 import { TtlCache, withRetry } from './resilience';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || import.meta.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+export const STAFF_ROLE_OPTIONS = [
+  { value: 'tutor', en: 'Tutor / Teacher', ar: 'معلم' },
+  { value: 'treasurer', en: 'Treasurer', ar: 'أمين الصندوق' },
+  { value: 'accountant', en: 'Accountant', ar: 'محاسب' },
+  { value: 'hr_manager', en: 'HR Manager', ar: 'مدير الموارد البشرية' },
+  { value: 'admissions_officer', en: 'Admissions Officer', ar: 'مسؤول القبول' },
+  { value: 'exam_officer', en: 'Exam Officer', ar: 'مسؤول الامتحانات' },
+  { value: 'librarian', en: 'Librarian', ar: 'أمين المكتبة' },
+  { value: 'warden', en: 'Hostel Warden', ar: 'مشرف السكن' },
+  { value: 'counselor', en: 'Counselor', ar: 'المرشد' },
+  { value: 'it_officer', en: 'IT Officer', ar: 'مسؤول تقنية المعلومات' },
+  { value: 'store_manager', en: 'Store Manager', ar: 'مدير المخزن' },
+  { value: 'vice_principal', en: 'Vice Principal', ar: 'نائب المدير' },
+  { value: 'principal', en: 'Principal', ar: 'المدير' },
+  { value: 'admin', en: 'Admin (Principal-only)', ar: 'مسؤول النظام (للمدير فقط)' },
+];
 
 const orgCache = new TtlCache({ maxEntries: 20, defaultTtlMs: 120_000 });
 
@@ -54,4 +76,125 @@ export async function updateOrganizationBranding(id, branding) {
   if (error) throw error;
   orgCache.clear();
   return data;
+}
+
+/**
+ * Create a Parent or Staff account directly from Admin/Principal console
+ * without signing out the active administrator session.
+ */
+export async function createOrgUserAccount({
+  username,
+  email,
+  password,
+  accountType = 'parent',
+  phone = '',
+  assignedTutorRole = 'none',
+  extraRoles = [],
+  isApproved = true,
+  canAssignTasks = false,
+}) {
+  if (!isSupabaseConfigured || !supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Supabase is not configured');
+  }
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(username || '').trim();
+  if (!cleanName) throw new Error('Full name / username is required');
+  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Valid email is required');
+  if (!password || password.length < 6) throw new Error('Password must be at least 6 characters');
+  if (!['parent', 'staff', 'tutor', 'student'].includes(accountType)) {
+    throw new Error('Invalid account type');
+  }
+
+  const ephemeral = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+
+  const orgSlug = await getSiteOrgSlug();
+  const { data: signUpData, error: signUpErr } = await ephemeral.auth.signUp({
+    email: cleanEmail,
+    password,
+    options: {
+      data: {
+        full_name: cleanName,
+        account_type: accountType,
+        phone: phone?.trim() || null,
+        org_slug: orgSlug,
+      },
+    },
+  });
+  if (signUpErr) throw signUpErr;
+  const createdUserId = signUpData?.user?.id;
+  if (!createdUserId) {
+    throw new Error('Account creation did not return a user ID');
+  }
+
+  const { data, error } = await supabase.rpc('admin_finalize_created_user', {
+    p_user_id: createdUserId,
+    p_account_type: accountType,
+    p_full_name: cleanName,
+    p_phone: phone?.trim() || null,
+    p_assigned_tutor_role: assignedTutorRole || 'none',
+    p_extra_roles: extraRoles || [],
+    p_is_approved: Boolean(isApproved),
+    p_can_assign_tasks: Boolean(canAssignTasks),
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Update multi-role assignment for a staff member (DB enforces Principal-only for 'admin'). */
+export async function setStaffRoles(profileId, { assignedTutorRole = null, extraRoles = null, grantAdmin = null } = {}) {
+  const { data, error } = await supabase.rpc('set_staff_roles', {
+    p_profile_id: profileId,
+    p_assigned_tutor_role: assignedTutorRole,
+    p_extra_roles: extraRoles,
+    p_grant_admin: grantAdmin,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Grant or revoke task-assignment permission (can_assign_tasks) for a staff member. */
+export async function setTaskAssignmentAuth(profileId, canAssign) {
+  const { data, error } = await supabase.rpc('set_task_assignment_auth', {
+    p_profile_id: profileId,
+    p_can_assign: Boolean(canAssign),
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** List all organization profiles for Admin/Principal user & role management. */
+export async function listOrgMembers() {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, full_name, email, phone, account_type, role, is_approved, assigned_tutor_role, extra_roles, can_assign_tasks, class_number, index_number, created_at')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Fetch Principal / Admin audit trail with optional category filter. */
+export async function listPrincipalAuditLogs({ table = '', action = '', from = '', to = '', limit = 50, offset = 0 } = {}) {
+  if (!isSupabaseConfigured) return { rows: [], hasMore: false };
+  let q = supabase
+    .from('audit_logs')
+    .select('id, table_name, record_id, action, actor_id, actor_role, changed_fields, old_data, new_data, created_at')
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(offset, offset + limit);
+
+  if (table) q = q.eq('table_name', table);
+  if (action) q = q.eq('action', action);
+  if (from) q = q.gte('created_at', `${from}T00:00:00`);
+  if (to) q = q.lte('created_at', `${to}T23:59:59.999`);
+
+  const { data, error } = await q;
+  if (error) throw error;
+  const rows = data ?? [];
+  return {
+    rows: rows.slice(0, limit),
+    hasMore: rows.length > limit,
+  };
 }

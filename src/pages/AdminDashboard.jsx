@@ -28,6 +28,7 @@ import { ERP_QUICK_LINK } from '../lib/portalChrome';
 import { ROLE_BADGE, getTenantBadgeStyle } from '../lib/roleTheme';
 import { smsEncodingInfo } from '../lib/smsCost';
 import RoleFeaturesPanel from '../components/admin/RoleFeaturesPanel';
+import UserRolesPanel from '../components/admin/UserRolesPanel';
 
 // Full ERP modules — overview tiles open these (not mini previews).
 const ErpDashboard = lazy(() => import('../components/erp/campus/ErpDashboard'));
@@ -53,6 +54,7 @@ const DutiesPanel = lazy(() => import('../components/erp/governance/DutiesPanel'
 const PettyCashPanel = lazy(() => import('../components/erp/governance/PettyCashPanel'));
 const ChequesPanel = lazy(() => import('../components/erp/finance/ChequesPanel'));
 const AuditLogPanel = lazy(() => import('../components/erp/finance/AuditLogPanel'));
+const PrincipalAuditPanel = lazy(() => import('../components/erp/governance/PrincipalAuditPanel'));
 const DocumentsPanel = lazy(() => import('../components/erp/docs/DocumentsPanel'));
 const ReportsPanel = lazy(() => import('../components/erp/ops/ReportsPanel'));
 
@@ -90,7 +92,7 @@ const ADMIN_TABS = [
   'admissions', 'crm', 'students', 'academics', 'hrm',
   'fees', 'financehub', 'bankrecon', 'accounting', 'cheques', 'expenses', 'donations', 'payroll', 'pettycash',
   'hostel', 'inventory', 'welfare', 'certificates', 'documents',
-  'reports', 'analytics', 'audit',
+  'reports', 'analytics', 'audit', 'principal_audit',
   'imports', 'org', 'role_features', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
 ];
 
@@ -182,7 +184,6 @@ const AdminDashboard = () => {
         .from('profiles')
         .select('*')
         .eq('is_approved', false)
-        .in('account_type', ['student', 'tutor'])
         .order('created_at', { ascending: false });
       setPendingApprovals(approvalsData || []);
 
@@ -454,6 +455,7 @@ const AdminDashboard = () => {
     { id: 'reports', label_en: 'Reports', label_ar: 'التقارير', icon: 'summarize', group: 'Insights & Audit', group_ar: 'التقارير والتدقيق' },
     { id: 'analytics', label_en: 'Analytics', label_ar: 'التحليلات', icon: 'analytics', group: 'Insights & Audit', group_ar: 'التقارير والتدقيق' },
     { id: 'audit', label_en: 'Audit Log', label_ar: 'سجل التدقيق', icon: 'history_edu', group: 'Insights & Audit', group_ar: 'التقارير والتدقيق' },
+    { id: 'principal_audit', label_en: 'Principal Audit', label_ar: 'تدقيق المدير', icon: 'policy', group: 'Insights & Audit', group_ar: 'التقارير والتدقيق' },
     { id: 'approvals', label_en: 'Signups', label_ar: 'الموافقات', icon: 'verified_user', badge: pendingApprovals.length, group: 'Administration', group_ar: 'الإدارة' },
     { id: 'tutors', label_en: 'Tutors & Roles', label_ar: 'المعلمون والوظائف', icon: 'school', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'indexes', label_en: 'Index Pre-seed', label_ar: 'أرقام القيد', icon: 'pin', group: 'Administration', group_ar: 'الإدارة' },
@@ -796,9 +798,10 @@ const AdminDashboard = () => {
             </div>
           )}
 
-          {/* Tab 3: Tutor roles and job assignments */}
+          {/* Tab 3: Users, multi-roles, task auth, and job assignments */}
           {activeTab === 'tutors' && (
             <div className="space-y-6">
+              <UserRolesPanel onMembersChanged={fetchData} />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 
                 {/* Assign Special Role */}
@@ -1097,6 +1100,9 @@ const AdminDashboard = () => {
 
           {/* Tab: Analytics */}
           {activeTab === 'analytics' && <ErpPane><AnalyticsPanel /></ErpPane>}
+
+          {/* Tab: Principal Audit */}
+          {activeTab === 'principal_audit' && <ErpPane><PrincipalAuditPanel /></ErpPane>}
 
         </div>
         )}

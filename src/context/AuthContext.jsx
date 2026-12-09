@@ -69,6 +69,8 @@ export const AuthProvider = ({ children }) => {
     const staffRoles = [...new Set([
       ...(profile?.assigned_tutor_role && profile.assigned_tutor_role !== 'none' ? [profile.assigned_tutor_role] : []),
       ...(profile?.extra_roles || []),
+      ...(profile?.account_type === 'tutor' ? ['tutor'] : []),
+      ...(profile?.role === 'admin' || profile?.role === 'super_admin' ? ['admin'] : []),
       ...activeDutyCodes,
     ])];
     return {
@@ -83,6 +85,7 @@ export const AuthProvider = ({ children }) => {
       indexNumber: profile?.index_number || '',
       assignedTutorRole: profile?.assigned_tutor_role || 'none',
       staffRoles,
+      canAssignTasks: Boolean(profile?.can_assign_tasks),
       classNumber: profile?.class_number || null,
       orgId: profile?.org_id || null,
       phone: profile?.phone || '',
@@ -250,16 +253,18 @@ export const AuthProvider = ({ children }) => {
   // Mirrors the SQL helpers in 0015_security_tenancy.sql. UI gating only —
   // authorization is enforced by RLS / RPC checks in the database.
   const isSuperAdmin = user?.role === 'super_admin';
-  const isAdmin = user?.role === 'admin' || isSuperAdmin;
-  const isEmployeeType = user?.accountType === 'tutor' || user?.accountType === 'staff' || isAdmin;
+  const isRoleAdmin = user?.role === 'admin' || isSuperAdmin;
+  const isEmployeeType = user?.accountType === 'tutor' || user?.accountType === 'staff' || isRoleAdmin;
   const hasRole = (...roles) =>
-    Boolean(user && (user.isApproved || isAdmin) && isEmployeeType && roles.some((r) => user.staffRoles?.includes(r)));
+    Boolean(user && (user.isApproved || isRoleAdmin) && isEmployeeType && roles.some((r) => user.staffRoles?.includes(r)));
+  const isAdmin = isRoleAdmin || hasRole('admin');
   const isTreasurer = hasRole('treasurer');
   const isAccountant = isAdmin || hasRole('accountant');
   const isFinanceStaff = isAdmin || hasRole('treasurer', 'accountant');
   const isFeeStaff = isFinanceStaff || (user?.accountType === 'staff' && Boolean(user?.isApproved));
   const isPrincipal = hasRole('principal');
   const isVP = hasRole('vice_principal');
+  const canAssignTasks = isAdmin || isPrincipal || isVP || Boolean(user?.canAssignTasks && user?.isApproved && isEmployeeType);
 
   const value = {
     user,
@@ -275,9 +280,10 @@ export const AuthProvider = ({ children }) => {
     isStaff: isAdmin,
     isStudent: user?.accountType === 'student',
     isParent: user?.accountType === 'parent',
-    isTutor: user?.accountType === 'tutor',
+    isTutor: user?.accountType === 'tutor' || hasRole('tutor'),
     isNonTeachingStaff: user?.accountType === 'staff',
     isEmployee: isAdmin || (isEmployeeType && Boolean(user?.isApproved)),
+    canAssignTasks,
     hasRole,
     isTreasurer,
     isPrincipal,

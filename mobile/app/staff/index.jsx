@@ -108,6 +108,15 @@ export default function StaffHome() {
       {caps.isFinanceViewer ? (
         <ListItem icon="wallet-outline" iconColor={colors.primary} title={t('fin.title')} subtitle={t('fin.tileHint')} onPress={() => router.push('/finance')} />
       ) : null}
+      {caps.isFinanceViewer ? (
+        <ListItem icon="people-outline" iconColor={colors.gold} title="Students & Staff Arrears" subtitle="Class-wise & index-no directory + monthly ledger" onPress={() => router.push('/finance/outstanding')} />
+      ) : null}
+      {caps.canManageUsers ? (
+        <ListItem icon="people-circle-outline" iconColor={colors.primary} title="Users & Role Management" subtitle="Verify joiners, create users & assign roles" onPress={() => router.push('/admin/users')} />
+      ) : null}
+      {caps.canViewAuditLog ? (
+        <ListItem icon="shield-checkmark-outline" iconColor={colors.info} title="Principal Audit Log" subtitle="Role grants, user creation & fee audit trail" onPress={() => router.push('/admin/audit')} />
+      ) : null}
       {caps.canViewAnalytics ? (
         <ListItem icon="bar-chart-outline" iconColor={colors.info} title={t('analytics.title')} subtitle={t('analytics.tileHint')} onPress={() => router.push('/analytics')} />
       ) : null}

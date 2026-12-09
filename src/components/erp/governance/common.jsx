@@ -8,13 +8,16 @@ import { DUTY_CATEGORIES, dutyName, pairLabel } from '../../../lib/erp/governanc
 /** Governance admins = administrators, principal, vice principal (mirrors is_governance_admin()). */
 export function useGovernance() {
   const auth = useAuth();
+  const isGov = Boolean(auth.isAdmin || auth.isPrincipal || auth.isVP);
   return {
     user: auth.user,
     isAdmin: Boolean(auth.isAdmin),
+    isPrincipal: Boolean(auth.isPrincipal),
     isAccountant: Boolean(auth.isAccountant),
     isFinanceStaff: Boolean(auth.isFinanceStaff),
     isFinanceViewer: Boolean(auth.isFinanceViewer),
-    isGov: Boolean(auth.isAdmin || auth.isPrincipal || auth.isVP),
+    isGov,
+    canAssignTasks: Boolean(isGov || auth.canAssignTasks),
   };
 }
 

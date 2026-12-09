@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase, must } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useAsync } from '../lib/useAsync';
 import { useI18n } from '../lib/i18n';
 import { useLiveReload } from '../lib/live';
 import { formatDate, toISODate } from '../lib/format';
-import { PAYMENT_METHODS, methodLabel } from '../lib/receipts';
-import { flushOutbound, parseAmount } from '../lib/finance';
+import { PAYMENT_METHODS, buildReceiptShareText, methodLabel, receiptPdfUrl } from '../lib/receipts';
+import { flushOutbound, parseAmount, resendReceipt } from '../lib/finance';
 import { colors, radius } from '../lib/theme';
 import {
   Screen, Card, Txt, Button, Field, Chips, ListItem, EmptyState, Badge, Money, useMoney, SectionHeader, Row, KeyValue, Loading, LiveIndicator,
 } from '../components';
+import CalendarPickerModal from '../components/CalendarPickerModal';
 
 const STUDENT_COLUMNS = 'id, full_name, index_number, class_number';
 const cleanTerm = (s) => s.replace(/[,()*%\\]/g, ' ').trim();
@@ -21,7 +24,14 @@ function round2(n) {
   return Math.round(Number(n || 0) * 100) / 100;
 }
 
-/** Treasurer & Staff counter: split-arrears month allocation, monthly fee creation, and payment collection. */
+function monthStatusTone(m, allocVal = 0) {
+  const balAfter = round2(Math.max(0, Number(m.balance || 0) - allocVal));
+  if (balAfter <= 0) return { label: 'paid', tone: 'success' };
+  if (Number(m.paid || 0) > 0 || allocVal > 0) return { label: 'partial', tone: 'warning' };
+  return { label: m.overdue ? 'overdue' : 'unpaid', tone: m.overdue ? 'danger' : 'neutral' };
+}
+
+/** Treasurer & Staff counter: calendar month picker, split-arrears allocation, and post-payment prompt. */
 export default function ReceivePayment() {
   const { t } = useI18n();
   const money = useMoney();
@@ -37,14 +47,24 @@ export default function ReceivePayment() {
 
   const [splitMode, setSplitMode] = useState(true);
   const [allocMap, setAllocMap] = useState({});
+  const [autoSplitInput, setAutoSplitInput] = useState('');
   const [amount, setAmount] = useState('');
   const [feeId, setFeeId] = useState(null);
+  const [paidDate, setPaidDate] = useState(toISODate());
   const [method, setMethod] = useState('cash');
   const [reference, setReference] = useState('');
   const [payer, setPayer] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
-  const [createdReceipts, setCreatedReceipts] = useState([]);
+
+  // Post-payment Print / WhatsApp / SMS prompt modal
+  const [postReceipt, setPostReceipt] = useState(null);
+  const [smsSending, setSmsSending] = useState(false);
+  const [smsSent, setSmsSent] = useState(false);
+
+  // Calendar picker state: { target: 'filter'|'paidDate'|'feeMonth'|'feeDue', mode: 'month'|'date' }
+  const [calPicker, setCalPicker] = useState(null);
+  const [monthFilter, setMonthFilter] = useState('');
 
   // Create / edit monthly fee modal
   const [feeModal, setFeeModal] = useState(false);
@@ -74,6 +94,10 @@ export default function ReceivePayment() {
 
   const arrears = arrearsQ.data || {};
   const months = useMemo(() => arrears.months || [], [arrears.months]);
+  const visibleMonths = useMemo(
+    () => (monthFilter ? months.filter((m) => String(m.month || '').startsWith(monthFilter)) : months),
+    [months, monthFilter],
+  );
   const total = round2(arrears.total);
 
   const splitEntries = useMemo(() => {
@@ -136,7 +160,10 @@ export default function ReceivePayment() {
     setAmount('');
     setFeeId(null);
     setAllocMap({});
-    setCreatedReceipts([]);
+    setAutoSplitInput('');
+    setMonthFilter('');
+    setPostReceipt(null);
+    setSmsSent(false);
     setReference('');
     setPayer('');
     setNotes('');
@@ -175,6 +202,25 @@ export default function ReceivePayment() {
     setAllocMap(next);
   };
 
+  const autoAllocateOldest = () => {
+    const target = parseAmount(autoSplitInput);
+    if (!target) {
+      Alert.alert(t('common.error'), t('counter.amountInvalid'));
+      return;
+    }
+    let left = Math.min(target, total);
+    const next = {};
+    for (const m of months) {
+      if (left <= 0) break;
+      const take = round2(Math.min(left, round2(m.balance)));
+      if (take > 0) {
+        next[m.fee_id] = String(take);
+        left = round2(left - take);
+      }
+    }
+    setAllocMap(next);
+  };
+
   const validate = () => {
     if (!student) return t('counter.pickStudent');
     if (!(amountNum > 0)) return t('counter.amountInvalid');
@@ -186,52 +232,41 @@ export default function ReceivePayment() {
   const submit = async () => {
     setSaving(true);
     try {
-      if (splitMode && splitEntries.length > 0) {
-        const receipts = [];
-        for (const entry of splitEntries) {
-          const idemKey = `${nonce.current}:${student.id}:${entry.fee_id}:${entry.allocated}:${method}`;
-          const receipt = await must(
-            supabase.rpc('receive_student_payment', {
-              p_student: student.id,
-              p_amount: entry.allocated,
-              p_method: method,
-              p_reference: reference.trim() || null,
-              p_notes: notes.trim() || `Split allocation (${entry.month})`,
-              p_paid_at: new Date().toISOString(),
-              p_fee: entry.fee_id,
-              p_payer_name: payer.trim() || null,
-              p_idempotency_key: idemKey,
-            }),
-          );
-          if (receipt) receipts.push(receipt);
-        }
-        flushOutbound(20);
-        if (receipts.length === 1 && receipts[0]?.id) {
-          router.replace(`/receipt/${receipts[0].id}`);
-        } else {
-          setCreatedReceipts(receipts);
-          setAllocMap({});
-          await arrearsQ.reload();
-          Alert.alert(t('common.success'), `Recorded ${receipts.length} month allocation receipts.`);
-        }
+      const paidAtIso = paidDate && /^\d{4}-\d{2}-\d{2}$/.test(paidDate)
+        ? new Date(`${paidDate}T12:00:00`).toISOString()
+        : new Date().toISOString();
+
+      const allocPayload = splitMode && splitEntries.length > 0
+        ? splitEntries.map((e) => ({ fee_id: e.fee_id, amount: e.allocated }))
+        : null;
+
+      const idemKey = `${nonce.current}:${student.id}:${amountNum}:${feeId || 'split'}:${method}:${Date.now()}`;
+      const receipt = await must(
+        supabase.rpc('receive_student_payment', {
+          p_student: student.id,
+          p_amount: amountNum,
+          p_method: method,
+          p_reference: reference.trim() || null,
+          p_notes: notes.trim() || null,
+          p_paid_at: paidAtIso,
+          p_fee: splitMode ? null : feeId,
+          p_payer_name: payer.trim() || null,
+          p_idempotency_key: idemKey,
+          p_allocations: allocPayload,
+        }),
+      );
+      flushOutbound(20);
+      setAllocMap({});
+      setAutoSplitInput('');
+      setAmount('');
+      setFeeId(null);
+      await arrearsQ.reload();
+      nonce.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      if (receipt) {
+        setSmsSent(false);
+        setPostReceipt(receipt);
       } else {
-        const idemKey = `${nonce.current}:${student.id}:${amountNum}:${feeId || ''}:${method}`;
-        const receipt = await must(
-          supabase.rpc('receive_student_payment', {
-            p_student: student.id,
-            p_amount: amountNum,
-            p_method: method,
-            p_reference: reference.trim() || null,
-            p_notes: notes.trim() || null,
-            p_paid_at: new Date().toISOString(),
-            p_fee: feeId,
-            p_payer_name: payer.trim() || null,
-            p_idempotency_key: idemKey,
-          }),
-        );
-        flushOutbound(20);
-        if (receipt?.id) router.replace(`/receipt/${receipt.id}`);
-        else Alert.alert(t('common.success'), t('counter.recorded'));
+        Alert.alert(t('common.success'), t('counter.recorded'));
       }
     } catch (e) {
       Alert.alert(t('counter.failed'), e?.message || t('common.error'));
@@ -292,6 +327,71 @@ export default function ReceivePayment() {
     }
   };
 
+  const handlePrintReceipt = async () => {
+    const url = receiptPdfUrl(postReceipt?.public_token);
+    if (!url) return;
+    try {
+      await WebBrowser.openBrowserAsync(url);
+    } catch (e) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const handleWhatsAppShare = async () => {
+    if (!postReceipt) return;
+    const msg = buildReceiptShareText(postReceipt, money, t('app.name'));
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    try {
+      const can = await Linking.canOpenURL(waUrl);
+      if (can) await Linking.openURL(waUrl);
+      else await Share.share({ message: msg });
+    } catch (e) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const handleSendSms = async () => {
+    if (!postReceipt?.id) return;
+    setSmsSending(true);
+    try {
+      await resendReceipt(postReceipt.id);
+      setSmsSent(true);
+      Alert.alert(t('common.success'), 'SMS receipt notification queued & flushed to guardian.');
+    } catch (e) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setSmsSending(false);
+    }
+  };
+
+  const handleOpenSmsApp = async () => {
+    if (!postReceipt) return;
+    const msg = buildReceiptShareText(postReceipt, money, t('app.name'));
+    await Linking.openURL(`sms:?body=${encodeURIComponent(msg)}`);
+  };
+
+  const onCalendarSelect = (val) => {
+    if (!calPicker) return;
+    if (calPicker.target === 'filter') {
+      setMonthFilter(val);
+      const match = months.find((m) => String(m.month || '').startsWith(val));
+      if (match) {
+        if (splitMode && !(parseAmount(allocMap[match.fee_id] || '') > 0)) {
+          setAllocMap((prev) => ({ ...prev, [match.fee_id]: String(round2(match.balance)) }));
+        } else if (!splitMode) {
+          setFeeId(match.fee_id);
+          setAmount(String(round2(match.balance)));
+        }
+      }
+    } else if (calPicker.target === 'paidDate') {
+      setPaidDate(val);
+    } else if (calPicker.target === 'feeMonth') {
+      setFeeMonth(val);
+    } else if (calPicker.target === 'feeDue') {
+      setFeeDue(val);
+    }
+  };
+
   return (
     <Screen>
       {!student ? (
@@ -337,21 +437,6 @@ export default function ReceivePayment() {
             <LiveIndicator live={live} />
           </Card>
 
-          {createdReceipts.length > 0 ? (
-            <Card accent={colors.primary}>
-              <SectionHeader title="Generated Receipts" />
-              {createdReceipts.map((r) => (
-                <ListItem
-                  key={r.id}
-                  icon="receipt-outline"
-                  title={r.receipt_no || 'Receipt'}
-                  subtitle={money(r.amount)}
-                  onPress={() => router.push(`/receipt/${r.id}`)}
-                />
-              ))}
-            </Card>
-          ) : null}
-
           <SectionHeader title={t('arrears.title')} />
           {arrearsQ.loading ? <Loading inline /> : null}
           {arrearsQ.error ? <Txt style={styles.error}>{arrearsQ.error}</Txt> : null}
@@ -361,7 +446,7 @@ export default function ReceivePayment() {
               <KeyValue label={t('arrears.overdue')} value={<Money amount={arrears.overdue} tone="danger" />} />
 
               {months.length > 0 ? (
-                <Row style={{ gap: 8, marginTop: 4 }}>
+                <Row style={{ gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
                   <Button
                     small
                     variant={splitMode ? 'primary' : 'outline'}
@@ -376,23 +461,47 @@ export default function ReceivePayment() {
                     title="Lump Sum"
                     onPress={() => setSplitMode(false)}
                   />
+                  <Button
+                    small
+                    variant="outline"
+                    icon="calendar-outline"
+                    title={monthFilter || 'Pick Month'}
+                    onPress={() => setCalPicker({ target: 'filter', mode: 'month', value: monthFilter })}
+                  />
+                  {monthFilter ? (
+                    <Button small variant="muted" icon="close-outline" title="All" onPress={() => setMonthFilter('')} />
+                  ) : null}
+                </Row>
+              ) : null}
+
+              {splitMode && months.length > 0 ? (
+                <Row style={styles.autoSplitRow}>
+                  <TextInput
+                    style={styles.autoSplitInput}
+                    value={autoSplitInput}
+                    onChangeText={(v) => setAutoSplitInput(v.replace(/[^0-9.]/g, ''))}
+                    keyboardType="decimal-pad"
+                    placeholder="Auto-split amount (e.g. 5000)"
+                  />
+                  <Button small variant="gold" icon="flash-outline" title="Auto Split" onPress={autoAllocateOldest} />
                 </Row>
               ) : null}
 
               {!months.length ? <Txt variant="muted">{t('arrears.none')}</Txt> : null}
 
-              {months.map((m) => {
+              {visibleMonths.map((m) => {
                 const maxBal = round2(m.balance);
                 if (splitMode) {
                   const rawVal = allocMap[m.fee_id] || '';
                   const allocVal = Math.min(parseAmount(rawVal) ?? 0, maxBal);
                   const remAfter = round2(Math.max(0, maxBal - allocVal));
                   const checked = allocVal > 0;
+                  const st = monthStatusTone(m, allocVal);
                   return (
                     <View key={m.fee_id} style={styles.splitRow}>
                       <Row style={styles.between}>
                         <View style={styles.flex}>
-                          <Row style={{ gap: 6, alignItems: 'center' }}>
+                          <Row style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                             <Button
                               small
                               variant={checked ? 'primary' : 'outline'}
@@ -400,7 +509,7 @@ export default function ReceivePayment() {
                               title={m.month}
                               onPress={() => toggleMonthAlloc(m)}
                             />
-                            {m.overdue ? <Badge label={t('fees.overdue')} tone="danger" /> : null}
+                            <Badge label={st.label} tone={st.tone} />
                           </Row>
                           <Txt variant="small">
                             {t('fees.invoice')} {m.invoice_no || '—'} · Due {formatDate(m.due_date)} · Bal: {money(maxBal)}
@@ -424,6 +533,7 @@ export default function ReceivePayment() {
                 }
 
                 const selected = feeId === m.fee_id;
+                const st = monthStatusTone(m, selected ? maxBal : 0);
                 return (
                   <ListItem
                     key={m.fee_id}
@@ -434,7 +544,7 @@ export default function ReceivePayment() {
                     right={
                       <View style={styles.right}>
                         <Money amount={m.balance} tone="danger" />
-                        {m.overdue ? <Badge label={t('fees.overdue')} tone="danger" /> : null}
+                        <Badge label={st.label} tone={st.tone} />
                       </View>
                     }
                     onPress={() => {
@@ -495,6 +605,16 @@ export default function ReceivePayment() {
                 </>
               )}
 
+              <Txt variant="label">Payment Date</Txt>
+              <Pressable
+                style={styles.pickerField}
+                onPress={() => setCalPicker({ target: 'paidDate', mode: 'date', value: paidDate })}
+              >
+                <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+                <Txt style={{ flex: 1, fontWeight: '600' }}>{paidDate || toISODate()}</Txt>
+                <Txt variant="small">Change</Txt>
+              </Pressable>
+
               <Txt variant="label">{t('receipt.method')}</Txt>
               <Chips options={PAYMENT_METHODS.map((m) => ({ value: m, label: methodLabel(t, m) }))} value={method} onChange={setMethod} />
 
@@ -522,13 +642,30 @@ export default function ReceivePayment() {
         </>
       )}
 
+      {/* Create Monthly Fee Modal with Calendar/Month Picker */}
       <Modal visible={feeModal} transparent animationType="fade" onRequestClose={() => setFeeModal(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Txt variant="h2">Create Monthly Fee</Txt>
-            <Field label="Month (YYYY-MM)" value={feeMonth} onChangeText={setFeeMonth} placeholder="2026-12" />
+            <Txt variant="label">Month</Txt>
+            <Pressable
+              style={styles.pickerField}
+              onPress={() => setCalPicker({ target: 'feeMonth', mode: 'month', value: feeMonth })}
+            >
+              <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+              <Txt style={{ flex: 1, fontWeight: '700' }}>{feeMonth}</Txt>
+              <Txt variant="small">Pick Month</Txt>
+            </Pressable>
             <Field label="Amount Due" value={feeAmount} onChangeText={setFeeAmount} keyboardType="decimal-pad" placeholder="5000" />
-            <Field label="Due Date (YYYY-MM-DD)" value={feeDue} onChangeText={setFeeDue} placeholder="2026-12-15" />
+            <Txt variant="label">Due Date</Txt>
+            <Pressable
+              style={styles.pickerField}
+              onPress={() => setCalPicker({ target: 'feeDue', mode: 'date', value: feeDue })}
+            >
+              <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+              <Txt style={{ flex: 1, fontWeight: '700' }}>{feeDue}</Txt>
+              <Txt variant="small">Pick Date</Txt>
+            </Pressable>
             <Row style={{ gap: 8, justifyContent: 'flex-end' }}>
               <Button small variant="muted" title={t('common.cancel')} onPress={() => setFeeModal(false)} />
               <Button small title="Save Fee" loading={feeBusy} onPress={saveMonthlyFee} />
@@ -536,6 +673,100 @@ export default function ReceivePayment() {
           </View>
         </View>
       </Modal>
+
+      {/* Post-payment Print / WhatsApp / SMS Prompt Modal */}
+      <Modal visible={!!postReceipt} transparent animationType="slide" onRequestClose={() => setPostReceipt(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Row style={styles.between}>
+              <Row style={{ gap: 8, alignItems: 'center' }}>
+                <Ionicons name="checkmark-circle" size={26} color={colors.primary} />
+                <Txt variant="h2">Payment Recorded</Txt>
+              </Row>
+              <Badge label={postReceipt?.receipt_no || 'Receipt'} tone="success" />
+            </Row>
+
+            <KeyValue label="Student" value={postReceipt?.student?.full_name || student?.full_name || '—'} strong />
+            <KeyValue
+              label="Guardian"
+              value={postReceipt?.student?.guardian_name || postReceipt?.student?.parents?.[0] || postReceipt?.payer_name || '—'}
+            />
+            <KeyValue label="Amount Paid" value={<Money amount={postReceipt?.amount} tone="success" />} strong />
+            <KeyValue
+              label="Arrears Left"
+              value={<Money amount={postReceipt?.arrears_after} tone={Number(postReceipt?.arrears_after) > 0 ? 'danger' : 'success'} />}
+            />
+            {(postReceipt?.allocations || []).length > 0 ? (
+              <View style={styles.allocSummary}>
+                <Txt variant="label">Months Updated</Txt>
+                {postReceipt.allocations.map((a, idx) => (
+                  <Txt key={`${a.invoice_no || idx}`} variant="small">
+                    • {a.month_label || a.month}: {money(a.paid_now)} ({Number(a.balance_after) > 0 ? `partial, rem ${money(a.balance_after)}` : 'paid'})
+                  </Txt>
+                ))}
+              </View>
+            ) : null}
+
+            <Txt variant="label">What would you like to do next?</Txt>
+            <Button
+              title="Print Receipt (PDF)"
+              icon="print-outline"
+              onPress={handlePrintReceipt}
+              disabled={!postReceipt?.public_token}
+            />
+            <Button
+              title="Share via WhatsApp"
+              icon="logo-whatsapp"
+              variant="outline"
+              onPress={handleWhatsAppShare}
+            />
+            <Button
+              title={smsSent ? 'SMS Sent to Guardian' : 'Send SMS Receipt'}
+              icon="chatbox-ellipses-outline"
+              variant="gold"
+              loading={smsSending}
+              disabled={smsSent}
+              onPress={handleSendSms}
+            />
+            <Button
+              title="Open Device SMS App"
+              icon="chatbubble-outline"
+              variant="muted"
+              onPress={handleOpenSmsApp}
+            />
+            <Row style={{ gap: 8, marginTop: 4 }}>
+              <Button
+                style={styles.flex}
+                small
+                variant="outline"
+                icon="receipt-outline"
+                title="View Receipt"
+                onPress={() => {
+                  const id = postReceipt?.id;
+                  setPostReceipt(null);
+                  if (id) router.replace(`/receipt/${id}`);
+                }}
+              />
+              <Button
+                style={styles.flex}
+                small
+                variant="muted"
+                title="Skip / Done"
+                onPress={() => setPostReceipt(null)}
+              />
+            </Row>
+          </View>
+        </View>
+      </Modal>
+
+      <CalendarPickerModal
+        visible={!!calPicker}
+        mode={calPicker?.mode || 'month'}
+        value={calPicker?.value}
+        title={calPicker?.mode === 'month' ? 'Select Month' : 'Select Date'}
+        onSelect={onCalendarSelect}
+        onClose={() => setCalPicker(null)}
+      />
     </Screen>
   );
 }
@@ -550,6 +781,22 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     paddingVertical: 8,
   },
+  autoSplitRow: {
+    gap: 8,
+    alignItems: 'center',
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  autoSplitInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: colors.bg,
+    fontWeight: '600',
+  },
   allocInputWrap: { width: 112, alignItems: 'flex-end', gap: 2 },
   allocInput: {
     width: '100%',
@@ -561,6 +808,24 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     backgroundColor: colors.bg,
     fontWeight: '700',
+  },
+  pickerField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 6,
+  },
+  allocSummary: {
+    backgroundColor: colors.bg,
+    borderRadius: radius.md,
+    padding: 8,
+    gap: 2,
   },
   modalBackdrop: {
     flex: 1,

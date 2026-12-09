@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, ErrorNote, Field, Input, Loading, Select, Stat, StatusBadge, Table, Tabs, Textarea, useAsync, useLang } from '../ui';
-import { deleteRow, formatDate, formatMoney, insertRow, query, rpc, updateRow } from '../../../lib/erp/rpc';
+import { deleteRow, formatDate, insertRow, query, rpc, updateRow } from '../../../lib/erp/rpc';
 import { classOptions } from '../../../lib/erp/campusApi';
 import { KeyValue, WideModal } from './common';
 import { useAction } from './hooks';
 import { printRecord } from '../../../lib/printReport';
+import StudentFeeLedger from '../finance/StudentFeeLedger';
 
 const EMPTY = {
   admission_no: '', admission_date: '', date_of_birth: '', gender: '', nationality: 'Sri Lankan', national_id: '',
@@ -221,13 +222,9 @@ function AttendanceAndResults({ student }) {
   );
 }
 
-function Fees({ student }) {
+function Fees({ student, onChanged }) {
   const { t } = useLang();
   const [, setParams] = useSearchParams();
-  const [state] = useAsync(
-    () => query('student_fees', (q) => q.select('id, month, total_due, paid_amount, status').eq('student_id', student.id).order('month', { ascending: false }).limit(24)),
-    [student.id]
-  );
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
@@ -235,17 +232,7 @@ function Fees({ student }) {
           {t('Open full fee statement', 'فتح كشف الرسوم الكامل')} →
         </Button>
       </div>
-      <AsyncView state={state}>
-        {(rows) => (
-          <Table rows={rows} empty={t('No invoices.', 'لا توجد فواتير.')} columns={[
-            { key: 'month', label: t('Month', 'الشهر') },
-            { key: 'total_due', label: t('Due', 'المستحق'), render: (r) => formatMoney(r.total_due) },
-            { key: 'paid_amount', label: t('Paid', 'المدفوع'), render: (r) => formatMoney(r.paid_amount) },
-            { key: 'bal', label: t('Balance', 'الرصيد'), render: (r) => formatMoney(Number(r.total_due) - Number(r.paid_amount)) },
-            { key: 'status', label: t('Status', 'الحالة'), render: (r) => <StatusBadge status={r.status} /> },
-          ]} />
-        )}
-      </AsyncView>
+      <StudentFeeLedger studentId={student.id} studentName={student.full_name} onChanged={onChanged} />
     </div>
   );
 }
@@ -449,10 +436,11 @@ function AdminControls({ student, onChanged }) {
   );
 }
 
-export default function StudentDetail({ student, onClose, onChanged }) {
+export default function StudentDetail({ student, initialTab = null, onClose, onChanged }) {
   const { t } = useLang();
   const auth = useAuth();
-  const [tab, setTab] = useState('record');
+  const defaultTab = initialTab || ((auth.isFinanceViewer || auth.isFeeStaff) ? 'fees' : 'record');
+  const [tab, setTab] = useState(defaultTab);
   if (!student) return null;
   const canEdit = auth.isAcademicAdmin || auth.isAdmissionsStaff;
   const canTransition = auth.isAdmin || auth.isPrincipal || auth.isVP;
@@ -473,7 +461,7 @@ export default function StudentDetail({ student, onClose, onChanged }) {
         { id: 'enrol', label: t('Enrolments', 'التسجيلات') },
         { id: 'perf', label: t('Attendance & results', 'الحضور والنتائج') },
         { id: 'logs', label: t('Logs', 'السجل') },
-        { id: 'fees', label: t('Fees', 'الرسوم') },
+        { id: 'fees', label: t('Fee Ledger (XLSX)', 'سجل الرسوم (XLSX)') },
         { id: 'account', label: t('Account', 'الحساب') },
       ]} />
       {tab === 'record' && <DetailsForm student={student} canEdit={canEdit} canTransition={canTransition} onSaved={onChanged} />}
@@ -482,7 +470,7 @@ export default function StudentDetail({ student, onClose, onChanged }) {
       {tab === 'enrol' && <Enrolments student={student} />}
       {tab === 'perf' && <AttendanceAndResults student={student} />}
       {tab === 'logs' && <StudentLogs student={student} />}
-      {tab === 'fees' && <Fees student={student} />}
+      {tab === 'fees' && <Fees student={student} onChanged={onChanged} />}
       {tab === 'account' && (
         <AdminControls student={student} onChanged={onChanged} />
       )}

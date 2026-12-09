@@ -67,3 +67,53 @@ export function smsShareUrl(phone, body) {
   const q = encodeURIComponent(String(body || ''));
   return cleanPhone ? `sms:${cleanPhone}?&body=${q}` : `sms:?&body=${q}`;
 }
+
+/**
+ * Build a WhatsApp share message with student, guardian, months, amount, and PDF link.
+ */
+export function buildFeeReceiptWhatsappPayload({ receipt, orgName, pdfUrl, publicUrl } = {}) {
+  if (!receipt) return '';
+  const cur = receipt.currency || 'LKR';
+  const org = orgName || receipt.organization?.short_name || receipt.organization?.name_en || 'College';
+  const studentName = receipt.student?.full_name || 'Student';
+  const idx = receipt.student?.index_number ? ` (${receipt.student.index_number})` : '';
+  const guardianName =
+    String(receipt.student?.guardian_name || '').trim()
+    || String(receipt.student?.parents?.[0] || '').trim()
+    || String(receipt.payer_name || '').trim()
+    || '—';
+
+  const allocations = Array.isArray(receipt.allocations) ? receipt.allocations : [];
+  const monthsLines = allocations.length
+    ? allocations.map((a) => {
+        const label = a.month_label || monthLabel(a.month);
+        const paid = formatAmount(a.paid_now, cur);
+        const rem = Number(a.balance_after || 0);
+        return rem > 0
+          ? `  • ${label}: ${paid} (Remaining: ${formatAmount(rem, cur)})`
+          : `  • ${label}: ${paid} (Paid)`;
+      })
+    : [receipt.month ? `  • ${monthLabel(receipt.month)}` : '  • Fee payment'];
+
+  const resolvedPdfUrl = pdfUrl || (receipt.public_token ? receiptPdfUrl(receipt.public_token, { download: true }) : null);
+  const resolvedPublicUrl = publicUrl || (receipt.public_token ? receiptPublicUrl(receipt.public_token) : null);
+  const link = resolvedPdfUrl || resolvedPublicUrl || '';
+
+  return [
+    `*${org} — Fee Payment Receipt*`,
+    `Receipt No: ${receipt.receipt_no || '—'}`,
+    `Student: ${studentName}${idx}`,
+    `Guardian: ${guardianName}`,
+    `Amount Paid: *${formatAmount(receipt.amount, cur)}*`,
+    receipt.arrears_after != null ? `Remaining Arrears: ${formatAmount(receipt.arrears_after, cur)}` : '',
+    'Months:',
+    ...monthsLines,
+    link ? `PDF Receipt: ${link}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function whatsappFeeReceiptUrl(phone, text) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  const q = encodeURIComponent(String(text || ''));
+  return digits ? `https://wa.me/${digits}?text=${q}` : `https://api.whatsapp.com/send?text=${q}`;
+}

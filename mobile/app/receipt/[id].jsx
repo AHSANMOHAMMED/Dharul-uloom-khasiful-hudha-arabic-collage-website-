@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { Alert, Share, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Share, StyleSheet, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { supabase, must } from '../../lib/supabase';
 import { useAsync } from '../../lib/useAsync';
 import { useI18n } from '../../lib/i18n';
 import { useLiveTable } from '../../lib/live';
-import { formatDate, formatDateTime } from '../../lib/format';
-import { methodLabel, receiptPdfUrl } from '../../lib/receipts';
+import { formatDateTime } from '../../lib/format';
+import { buildReceiptShareText, methodLabel, receiptPdfUrl } from '../../lib/receipts';
 import { resendReceipt } from '../../lib/finance';
 import { useAuth } from '../../lib/auth';
 import { colors, radius } from '../../lib/theme';
@@ -50,6 +50,7 @@ export default function ReceiptScreen() {
   const student = r?.student || {};
   const reversed = r?.status === 'reversed';
   const orgName = (lang === 'ar' && org.name_ar) || org.name_en || org.short_name || t('app.fullName');
+  const shareText = r ? buildReceiptShareText(r, money, org.short_name || orgName) : '';
 
   const openPdf = async () => {
     if (!pdfUrl) return;
@@ -65,25 +66,28 @@ export default function ReceiptScreen() {
 
   const share = async () => {
     if (!r) return;
-    const months = (r.allocations || [])
-      .map((a) => `${a.month_label || a.month}: ${money(a.paid_now, r.currency)}`)
-      .join('\n');
-    const summary = t('receipt.shareText', {
-      org: org.short_name || orgName,
-      no: r.receipt_no,
-      student: student.full_name || '',
-      amount: money(r.amount, r.currency),
-      date: formatDate(r.paid_at),
-      arrears: money(r.arrears_after, r.currency),
-    });
-    const message = [summary, months, reversed ? t('receipt.reversedBanner') : null, pdfUrl ? `${t('receipt.pdf')}: ${pdfUrl}` : null]
-      .filter(Boolean)
-      .join('\n\n');
     try {
-      await Share.share({ title: t('receipt.titleNo', { no: r.receipt_no }), message, url: pdfUrl || undefined });
+      await Share.share({ title: t('receipt.titleNo', { no: r.receipt_no }), message: shareText, url: pdfUrl || undefined });
     } catch (e) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
     }
+  };
+
+  const shareWhatsApp = async () => {
+    if (!r) return;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+    try {
+      const can = await Linking.canOpenURL(waUrl);
+      if (can) await Linking.openURL(waUrl);
+      else await Share.share({ message: shareText });
+    } catch (e) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const openSmsApp = async () => {
+    if (!r) return;
+    await Linking.openURL(`sms:?body=${encodeURIComponent(shareText)}`);
   };
 
   const sendSmsReceipt = async () => {
@@ -189,23 +193,31 @@ export default function ReceiptScreen() {
           )}
 
           <Row>
-            <Button style={styles.flex} title={t('receipt.openPdf')} icon="document-text-outline" loading={opening} disabled={!pdfUrl} onPress={openPdf} />
-            <Button style={styles.flex} title={t('receipt.share')} icon="share-social-outline" variant="outline" onPress={share} />
+            <Button style={styles.flex} title="Print / PDF" icon="print-outline" loading={opening} disabled={!pdfUrl} onPress={openPdf} />
+            <Button style={styles.flex} title="WhatsApp" icon="logo-whatsapp" variant="outline" onPress={shareWhatsApp} />
           </Row>
+          <Button title={t('receipt.share')} icon="share-social-outline" variant="muted" onPress={share} />
           {canSendSms ? (
             <Card>
               <SectionHeader title="SMS Receipt Trigger" />
-              <Txt variant="small">
-                {`Student: ${student.full_name || '—'} · Guardian: ${(student.parents || []).join(', ') || '—'} · Paid: ${money(r.amount, r.currency)} · Months: ${(r.allocations || []).map((a) => a.month_label || a.month).join(', ') || '—'}`}
-              </Txt>
-              {pdfUrl ? <Txt variant="small" selectable>{`PDF Link: ${pdfUrl}`}</Txt> : null}
-              <Button
-                title="Send / Resend SMS Receipt"
-                icon="chatbox-ellipses-outline"
-                variant="gold"
-                loading={sendingSms}
-                onPress={sendSmsReceipt}
-              />
+              <Txt variant="small" selectable>{shareText}</Txt>
+              <Row>
+                <Button
+                  style={styles.flex}
+                  title="Send SMS"
+                  icon="chatbox-ellipses-outline"
+                  variant="gold"
+                  loading={sendingSms}
+                  onPress={sendSmsReceipt}
+                />
+                <Button
+                  style={styles.flex}
+                  title="SMS App"
+                  icon="chatbubble-outline"
+                  variant="outline"
+                  onPress={openSmsApp}
+                />
+              </Row>
             </Card>
           ) : null}
         </>

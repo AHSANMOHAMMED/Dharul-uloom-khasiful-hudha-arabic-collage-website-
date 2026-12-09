@@ -1,4 +1,4 @@
-// Client-side mirror of the SQL role helpers in 0015_security_tenancy.sql.
+// Client-side mirror of the SQL role helpers in 0015_security_tenancy.sql & 0092_multi_role_principal_audit_task_auth.sql.
 // These only decide what UI to show — RLS on the server is the real gate.
 
 const LEADERSHIP = ['principal', 'vice_principal'];
@@ -12,11 +12,13 @@ export function staffRoles(profile, activeDutyCodes = []) {
 
 export function getCaps(profile, activeDutyCodes = []) {
   const p = profile || {};
-  const isAdmin = p.role === 'admin' || p.role === 'super_admin';
-  const isEmployeeAccount = (p.account_type === 'tutor' || p.account_type === 'staff') && p.is_approved;
+  const isEmployeeAccount = (p.account_type === 'tutor' || p.account_type === 'staff') && !!p.is_approved;
   const roles = isEmployeeAccount ? staffRoles(p, activeDutyCodes) : [];
   const has = (list) => roles.some((r) => list.includes(r));
 
+  const isSuperAdmin = p.role === 'super_admin';
+  const isPrincipal = isSuperAdmin || has(['principal']);
+  const isAdmin = p.role === 'admin' || isSuperAdmin || has(['admin']);
   const isTutor = p.account_type === 'tutor' && !!p.is_approved;
   const isLibrarian = isAdmin || p.role === 'librarian' || has(['librarian']);
   const isFinanceStaff = isAdmin || has(['treasurer', 'accountant']);
@@ -25,14 +27,20 @@ export function getCaps(profile, activeDutyCodes = []) {
   const isHr = isAdmin || has(['hr_manager']);
   // Mirrors is_governance_admin(): assigns duties / tasks, marks tasks done.
   const isGovernance = isAdmin || has(LEADERSHIP);
+  // Mirrors can_assign_tasks() from 0092: governance admins OR staff with can_assign_tasks = true.
+  const canAssignTasks = isGovernance || (isEmployeeAccount && Boolean(p.can_assign_tasks));
   // Mirrors is_accountant(): reverses receipts.
   const isAccountant = isAdmin || has(['accountant']);
   // Mirrors is_admissions_staff().
   const isAdmissions = isAdmin || has(['admissions_officer', ...LEADERSHIP]);
   // academic_analytics(): academic admin, admin, admissions or HR.
   const canViewAcademicAnalytics = isAcademicAdmin || isAdmissions || isHr;
+  const canManageUsers = isAdmin || isPrincipal;
+  const canViewAuditLog = isAdmin || isPrincipal || has(['vice_principal', 'accountant', 'treasurer']);
 
   return {
+    isSuperAdmin,
+    isPrincipal,
     isAdmin,
     isEmployee: isAdmin || isEmployeeAccount,
     isTutor,
@@ -43,8 +51,11 @@ export function getCaps(profile, activeDutyCodes = []) {
     isAcademicAdmin,
     isHr,
     isGovernance,
+    canAssignTasks,
     isAccountant,
     isAdmissions,
+    canManageUsers,
+    canViewAuditLog,
     canViewFinanceAnalytics: isFinanceViewer,
     canViewAcademicAnalytics,
     canViewAnalytics: isFinanceViewer || canViewAcademicAnalytics,

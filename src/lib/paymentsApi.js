@@ -153,3 +153,37 @@ export async function setOrgSmsSender(senderId) {
   });
   if (error) throw error;
 }
+
+/** Load a student's full monthly fee ledger + change audit logs. */
+export async function getStudentFeeLedger(studentId) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('get_student_fee_ledger', { p_student: studentId });
+  if (error) throw error;
+  return data;
+}
+
+/** Inline update a monthly fee ledger row (updates last_updated + audit log). */
+export async function updateStudentFeeInline({ feeId, totalDue = null, dueDate = null, notes = null, reason = null }) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('update_student_fee_inline', {
+    p_fee: feeId,
+    p_new_total_due: totalDue !== null && totalDue !== '' ? Number(totalDue) : null,
+    p_due_date: dueDate || null,
+    p_notes: notes ?? null,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Explicitly queue/send SMS for a succeeded fee receipt. */
+export async function sendFeeReceiptSms({ receiptId, phone = null, message = null }) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('send_fee_receipt_sms', {
+    p_receipt: receiptId,
+    p_phone: phone?.trim() || null,
+    p_message: message?.trim() || null,
+  });
+  if (error) throw error;
+  return data;
+}

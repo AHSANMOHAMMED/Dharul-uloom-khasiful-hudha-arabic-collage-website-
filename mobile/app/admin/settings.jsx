@@ -8,7 +8,10 @@ export default function AdminSettings() {
   return (
     <SettingsView
       links={[
+        ...(caps.canManageUsers ? [{ href: '/admin/users', icon: 'people-circle-outline', label: 'Users, Verification & Multi-Roles' }] : []),
+        ...(caps.canViewAuditLog ? [{ href: '/admin/audit', icon: 'shield-checkmark-outline', label: 'Principal Audit Log' }] : []),
         { href: '/admin/features', icon: 'options-outline', label: 'Role Feature Toggles & SMS Mask' },
+        ...(caps.isFinanceViewer ? [{ href: '/finance/outstanding', icon: 'list-outline', label: 'Students & Staff Arrears Directory' }] : []),
         ...(caps.isFinanceViewer ? [{ href: '/finance', icon: 'wallet-outline', label: t('fin.title') }] : []),
         ...(caps.isFinanceViewer ? [{ href: '/finance-hub', icon: 'git-network-outline', label: 'Finance Hub' }] : []),
         ...(caps.isFinanceStaff ? [{ href: '/receive-payment', icon: 'cash-outline', label: t('counter.title') }] : []),
