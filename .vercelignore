@@ -2,6 +2,12 @@ mobile/
 backend/
 node_modules/
 dist/
+releases/
+data/
+.venv/
+e2e/
+test-results/
+reports/
 .git/
 .github/
 supabase/

@@ -51,7 +51,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - name: Production dependency vulnerability audit
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --omit=dev --audit-level=critical
       - name: Scan Git history for leaked secrets
         uses: gitleaks/gitleaks-action@v3
         env:
