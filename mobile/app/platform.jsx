@@ -28,7 +28,7 @@ const ACL_FEATURE_KEYS = [
 
 const SECTIONS = [
   { id: 'home', label: 'Overview', icon: 'grid-outline' },
-  { id: 'colleges', label: 'Colleges', icon: 'business-outline' },
+  { id: 'colleges', label: 'Branches', icon: 'business-outline' },
   { id: 'features', label: 'Features', icon: 'toggle-outline' },
   { id: 'acl', label: 'ACL', icon: 'shield-checkmark-outline' },
   { id: 'users', label: 'Users', icon: 'people-outline' },
@@ -64,6 +64,7 @@ export default function PlatformScreen() {
   const { isTablet } = useResponsive();
   const [section, setSection] = useState('home');
   const [controls, setControls] = useState(null);
+  const [orgsOverview, setOrgsOverview] = useState([]);
   const [users, setUsers] = useState([]);
   const [communities, setCommunities] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -84,11 +85,12 @@ export default function PlatformScreen() {
   const [bcMessage, setBcMessage] = useState('');
   const [bcAudience, setBcAudience] = useState('admins');
 
-  // Multi-tenant college creator state
+  // Multi-tenant college & branch creator state
   const [newCollegeName, setNewCollegeName] = useState('');
   const [newCollegeAr, setNewCollegeAr] = useState('');
-  const [newCollegeShort, setNewCollegeShort] = useState('');
+  const [newCollegeCode, setNewCollegeCode] = useState('');
   const [newCollegeSlug, setNewCollegeSlug] = useState('');
+  const [newCollegeAdminEmail, setNewCollegeAdminEmail] = useState('');
   const [newCollegeModules, setNewCollegeModules] = useState({
     erp: true,
     erp_fees: true,
@@ -98,21 +100,34 @@ export default function PlatformScreen() {
     messaging: true,
     mobile_app: true,
   });
+  const [branchParentId, setBranchParentId] = useState('');
+  const [branchNameEn, setBranchNameEn] = useState('');
+  const [branchNameAr, setBranchNameAr] = useState('');
+  const [branchCode, setBranchCode] = useState('');
+  const [branchAdminEmail, setBranchAdminEmail] = useState('');
+  const [createdBranchInfo, setCreatedBranchInfo] = useState(null);
 
   const load = useCallback(async () => {
     setBusy(true);
     setError('');
     try {
-      const { data, error: err } = await supabase.rpc('get_platform_controls');
+      const [{ data, error: err }, { data: ovData }] = await Promise.all([
+        supabase.rpc('get_platform_controls'),
+        supabase.rpc('platform_overview'),
+      ]);
       if (err) throw err;
       setControls(data);
-      if (!orgId && data?.organizations?.[0]?.org_id) setOrgId(data.organizations[0].org_id);
+      const ov = Array.isArray(ovData) ? ovData : [];
+      setOrgsOverview(ov);
+      const firstCollege = ov.find((o) => !o.parent_org_id) || ov[0] || data?.organizations?.[0];
+      if (!orgId && firstCollege?.org_id) setOrgId(firstCollege.org_id);
+      if (!branchParentId && firstCollege?.org_id) setBranchParentId(firstCollege.org_id);
     } catch (e) {
       setError(e.message || String(e));
     } finally {
       setBusy(false);
     }
-  }, [orgId]);
+  }, [orgId, branchParentId]);
 
   useEffect(() => {
     load();
@@ -368,36 +383,68 @@ export default function PlatformScreen() {
   const createCollege = async () => {
     const nameEn = newCollegeName.trim();
     const slug = (newCollegeSlug.trim() || nameEn.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
-    if (!nameEn || !slug) {
-      setError('Enter a college name and slug.');
+    const code = (newCollegeCode.trim() || nameEn.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4) || 'ORG').toUpperCase();
+    const adminEmail = newCollegeAdminEmail.trim().toLowerCase();
+    if (!nameEn || !slug || !adminEmail) {
+      setError('Enter college name, slug, and admin e-mail.');
       return;
     }
     setBusy(true);
     setError('');
     try {
-      const { data: created, error: err } = await supabase
-        .from('organizations')
-        .insert({
-          name_en: nameEn,
-          name_ar: newCollegeAr.trim() || null,
-          short_name: newCollegeShort.trim() || nameEn.slice(0, 16),
-          slug,
-          status: 'active',
-          enabled_modules: newCollegeModules,
-        })
-        .select('id')
-        .single();
+      const { data: created, error: err } = await supabase.rpc('create_organization', {
+        p_slug: slug,
+        p_name_en: nameEn,
+        p_code: code,
+        p_admin_email: adminEmail,
+        p_name_ar: newCollegeAr.trim() || null,
+        p_features: newCollegeModules,
+      });
       if (err) throw err;
       setNewCollegeName('');
       setNewCollegeAr('');
-      setNewCollegeShort('');
+      setNewCollegeCode('');
       setNewCollegeSlug('');
-      if (created?.id) {
-        setOrgId(created.id);
-        try { await supabase.rpc('set_acting_org', { p_org: created.id }); } catch { /* ignore */ }
+      setNewCollegeAdminEmail('');
+      if (created?.org_id) {
+        setOrgId(created.org_id);
+        setBranchParentId(created.org_id);
+        try { await supabase.rpc('set_acting_org', { p_org: created.id || created.org_id }); } catch { /* ignore */ }
       }
       await load();
-      Alert.alert(t('common.success'), `Created college tenant: ${nameEn}`);
+      Alert.alert(t('common.success'), `Created college: ${nameEn}${created?.admin_invite_token ? `\nInvite token: ${created.admin_invite_token}` : ''}`);
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createBranch = async () => {
+    const nameEn = branchNameEn.trim();
+    const adminEmail = branchAdminEmail.trim().toLowerCase();
+    if (!branchParentId || !nameEn || !adminEmail) {
+      setError('Select a parent college, branch name, and branch admin e-mail.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const { data: created, error: err } = await supabase.rpc('platform_create_branch', {
+        p_parent: branchParentId,
+        p_name_en: nameEn,
+        p_name_ar: branchNameAr.trim() || null,
+        p_code: branchCode.trim().toUpperCase() || null,
+        p_admin_email: adminEmail,
+      });
+      if (err) throw err;
+      setCreatedBranchInfo({ ...created, name_en: nameEn });
+      setBranchNameEn('');
+      setBranchNameAr('');
+      setBranchCode('');
+      setBranchAdminEmail('');
+      await load();
+      Alert.alert(t('common.success'), `Created branch: ${nameEn}`);
     } catch (e) {
       setError(e.message || String(e));
     } finally {
@@ -478,47 +525,169 @@ export default function PlatformScreen() {
         )}
 
         {section === 'colleges' && (
-          <Card accent={colors.gold}>
-            <SectionHeader title="Create Multi-Tenant College" />
-            <TextInput
-              style={inputStyle}
-              value={newCollegeName}
-              onChangeText={setNewCollegeName}
-              placeholder="College Name (English) *"
-            />
-            <TextInput
-              style={[inputStyle, { textAlign: 'right' }]}
-              value={newCollegeAr}
-              onChangeText={setNewCollegeAr}
-              placeholder="College Name (Arabic)"
-            />
-            <TextInput
-              style={inputStyle}
-              value={newCollegeShort}
-              onChangeText={setNewCollegeShort}
-              placeholder="Short Name / Branding (e.g. KHU)"
-            />
-            <TextInput
-              style={inputStyle}
-              value={newCollegeSlug}
-              onChangeText={setNewCollegeSlug}
-              placeholder="Slug (e.g. kashiful-hudha-kandy)"
-              autoCapitalize="none"
-            />
-            <SectionHeader title="Enabled Module Bundles" />
-            {TENANT_MODULES.map((m) => (
-              <View key={m.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                <Text style={{ flex: 1, fontWeight: '600', color: colors.text }}>{m.label}</Text>
-                <Switch
-                  value={Boolean(newCollegeModules[m.key])}
-                  onValueChange={(v) => setNewCollegeModules((prev) => ({ ...prev, [m.key]: v }))}
-                  trackColor={{ true: colors.primary }}
-                />
-              </View>
-            ))}
-            <View style={{ height: 10 }} />
-            <Button title="Create College Tenant" icon="business-outline" disabled={busy || !newCollegeName.trim()} onPress={createCollege} />
-          </Card>
+          <>
+            <Card>
+              <SectionHeader title={`Colleges & Branches (${orgsOverview.length || controls?.organizations?.length || 0})`} />
+              {(orgsOverview.length ? orgsOverview : (controls?.organizations || [])).map((o) => {
+                const isBranch = Boolean(o.parent_org_id);
+                return (
+                  <View
+                    key={o.org_id}
+                    style={{
+                      paddingVertical: 10,
+                      paddingLeft: isBranch ? 16 : 0,
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                      gap: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ fontWeight: '700', color: colors.primaryDark, flex: 1 }}>
+                        {isBranch ? `↳ ${o.name_en} (Branch)` : o.name_en}
+                      </Text>
+                      <Button
+                        title={orgId === o.org_id ? 'Managing ✓' : 'Manage'}
+                        small
+                        variant={orgId === o.org_id ? undefined : 'muted'}
+                        onPress={async () => {
+                          setOrgId(o.org_id);
+                          try { await supabase.rpc('set_acting_org', { p_org: o.org_id }); } catch { /* ignore */ }
+                        }}
+                      />
+                    </View>
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      {o.slug} · {o.code || '—'} · {o.status}
+                      {o.students != null ? ` · ${o.students} students` : ''}
+                      {!isBranch && o.branches != null ? ` · ${o.branches} branches` : ''}
+                    </Text>
+                    {!isBranch && (
+                      <View style={{ flexDirection: 'row', marginTop: 4 }}>
+                        <Button
+                          title="New Branch Here"
+                          icon="git-branch-outline"
+                          small
+                          variant="muted"
+                          onPress={() => setBranchParentId(o.org_id)}
+                        />
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </Card>
+
+            <Card accent={colors.primary}>
+              <SectionHeader title="Create New Branch under College" />
+              {createdBranchInfo && (
+                <View style={{ backgroundColor: '#ecfdf5', padding: 10, borderRadius: 8, marginBottom: 8 }}>
+                  <Text style={{ fontWeight: '700', color: '#065f46' }}>Branch created: {createdBranchInfo.name_en}</Text>
+                  <Text style={{ fontSize: 12, color: '#047857' }}>
+                    Admin: {createdBranchInfo.admin_email} · Token: {createdBranchInfo.admin_invite_token}
+                  </Text>
+                </View>
+              )}
+              <Text style={{ fontSize: 12, color: colors.muted, marginBottom: 6 }}>Parent College:</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 8 }}>
+                {(orgsOverview.length ? orgsOverview : (controls?.organizations || []))
+                  .filter((o) => !o.parent_org_id)
+                  .map((c) => (
+                    <Button
+                      key={c.org_id}
+                      title={`${c.name_en}${branchParentId === c.org_id ? ' ✓' : ''}`}
+                      small
+                      variant={branchParentId === c.org_id ? undefined : 'muted'}
+                      onPress={() => setBranchParentId(c.org_id)}
+                    />
+                  ))}
+              </ScrollView>
+              <TextInput
+                style={inputStyle}
+                value={branchNameEn}
+                onChangeText={setBranchNameEn}
+                placeholder="Branch Name (English) *"
+              />
+              <TextInput
+                style={[inputStyle, { textAlign: 'right' }]}
+                value={branchNameAr}
+                onChangeText={setBranchNameAr}
+                placeholder="Branch Name (Arabic)"
+              />
+              <TextInput
+                style={inputStyle}
+                value={branchCode}
+                onChangeText={setBranchCode}
+                placeholder="Branch Code (2–6 chars, optional)"
+                autoCapitalize="characters"
+                maxLength={6}
+              />
+              <TextInput
+                style={inputStyle}
+                value={branchAdminEmail}
+                onChangeText={setBranchAdminEmail}
+                placeholder="Branch Admin E-mail *"
+                autoCapitalize="none"
+                keyboardType="email-address"
+              />
+              <Button
+                title="Create Branch"
+                icon="git-branch-outline"
+                disabled={busy || !branchParentId || !branchNameEn.trim() || !branchAdminEmail.trim()}
+                onPress={createBranch}
+              />
+            </Card>
+
+            <Card accent={colors.gold}>
+              <SectionHeader title="Create Multi-Tenant College" />
+              <TextInput
+                style={inputStyle}
+                value={newCollegeName}
+                onChangeText={setNewCollegeName}
+                placeholder="College Name (English) *"
+              />
+              <TextInput
+                style={[inputStyle, { textAlign: 'right' }]}
+                value={newCollegeAr}
+                onChangeText={setNewCollegeAr}
+                placeholder="College Name (Arabic)"
+              />
+              <TextInput
+                style={inputStyle}
+                value={newCollegeCode}
+                onChangeText={setNewCollegeCode}
+                placeholder="Short Code (2–6 chars, e.g. KHU) *"
+                autoCapitalize="characters"
+                maxLength={6}
+              />
+              <TextInput
+                style={inputStyle}
+                value={newCollegeSlug}
+                onChangeText={setNewCollegeSlug}
+                placeholder="Slug (e.g. kashiful-hudha-kandy)"
+                autoCapitalize="none"
+              />
+              <TextInput
+                style={inputStyle}
+                value={newCollegeAdminEmail}
+                onChangeText={setNewCollegeAdminEmail}
+                placeholder="College Admin E-mail *"
+                autoCapitalize="none"
+                keyboardType="email-address"
+              />
+              <SectionHeader title="Enabled Module Bundles" />
+              {TENANT_MODULES.map((m) => (
+                <View key={m.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                  <Text style={{ flex: 1, fontWeight: '600', color: colors.text }}>{m.label}</Text>
+                  <Switch
+                    value={Boolean(newCollegeModules[m.key])}
+                    onValueChange={(v) => setNewCollegeModules((prev) => ({ ...prev, [m.key]: v }))}
+                    trackColor={{ true: colors.primary }}
+                  />
+                </View>
+              ))}
+              <View style={{ height: 10 }} />
+              <Button title="Create College Tenant" icon="business-outline" disabled={busy || !newCollegeName.trim() || !newCollegeAdminEmail.trim()} onPress={createCollege} />
+            </Card>
+          </>
         )}
 
         {section === 'features' && (
