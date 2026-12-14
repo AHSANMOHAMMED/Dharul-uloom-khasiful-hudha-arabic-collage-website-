@@ -118,7 +118,7 @@ function ErpPane({ children }) {
 const AdminDashboard = () => {
   const { user, isAdmin, isSuperAdmin, loading: authLoading } = useAuth();
   const { enabled } = useFeatures();
-  const { tenant, branding } = useTenant();
+  const { tenant, parentTenant, branding } = useTenant();
   useTranslation();
   const navigate = useNavigate();
   
@@ -473,6 +473,15 @@ const AdminDashboard = () => {
     return !featureKey || enabled(featureKey);
   });
 
+  const tenantTitleEn = tenant
+    ? (tenant.parent_org_id && parentTenant ? `${parentTenant.name_en} — ${tenant.name_en}` : tenant.name_en)
+    : 'Admin Portal';
+  const tenantTitleAr = tenant
+    ? (tenant.parent_org_id && parentTenant
+        ? `${parentTenant.name_ar || parentTenant.name_en} — ${tenant.name_ar || tenant.name_en}`
+        : (tenant.name_ar || tenant.name_en))
+    : 'لوحة الإدارة العامة';
+
   const portalNav = {
     goTab: (id) => openTab(id),
     goErpModule: (module) => {
@@ -485,8 +494,8 @@ const AdminDashboard = () => {
 
   return (
     <DashboardSidebarLayout
-      title_en={user?.role === 'super_admin' ? 'Super Admin Portal' : (tenant?.name_en || 'Admin Portal')}
-      title_ar={user?.role === 'super_admin' ? 'بوابة المشرف العام' : (tenant?.name_ar || 'لوحة الإدارة العامة')}
+      title_en={user?.role === 'super_admin' ? 'Super Admin Portal' : tenantTitleEn}
+      title_ar={user?.role === 'super_admin' ? 'بوابة المشرف العام' : tenantTitleAr}
       roleBadge={{
         text_en: user?.role === 'super_admin' ? 'Super Admin' : 'Admin Console',
         text_ar: user?.role === 'super_admin' ? 'مشرف عام' : 'إدارة الكلية',

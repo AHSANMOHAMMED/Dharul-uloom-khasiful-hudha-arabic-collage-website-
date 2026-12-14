@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeatureFlagsContext';
+import { useTenant } from '../context/TenantContext';
 import NotificationBell from './NotificationBell';
 import LanguageSelect from './LanguageSelect';
 import Icon from './Icon';
@@ -11,7 +12,15 @@ import { tx } from '../lib/tx';
 export default function DashboardTopBar() {
   const { user, isAdmin, isSuperAdmin, isLibrarian, isTutor, isStudent, isParent, isTreasurer, isPrincipal, isVP, isEmployee, isApproved, logout } = useAuth();
   const { enabled } = useFeatures();
+  const { tenant, parentTenant } = useTenant();
   const canMessage = !isSuperAdmin && isApproved && enabled('messaging') && (user?.accountType !== 'guest' || isEmployee || isAdmin || isLibrarian);
+  const institutionLine = isSuperAdmin
+    ? tx('مساحة مشغل المنصة', 'Platform Operator Workspace')
+    : tenant
+      ? (tenant.parent_org_id && parentTenant
+          ? `${tx(parentTenant.name_ar || parentTenant.name_en, parentTenant.name_en)} · ${tx(tenant.name_ar || tenant.name_en, tenant.name_en)}`
+          : tx(tenant.name_ar || tenant.name_en, tenant.name_en))
+      : tx('البوابة الأكاديمية والإدارية الموحدة', 'Unified Institutional Workspace');
   useTranslation(); // re-render on language change
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -95,8 +104,8 @@ export default function DashboardTopBar() {
               <span className="font-serif text-sm sm:text-base font-bold text-[#0B3B2E] leading-tight">
                 {tx('دار العلوم كاشف الهدى', 'Dharul Uloom Kashiful Hudha')}
               </span>
-              <span className="text-[11px] text-[#4A5E56] font-sans hidden sm:inline">
-                {tx('البوابة الأكاديمية والإدارية الموحدة', 'Unified Institutional Workspace')}
+              <span className="text-[11px] text-[#4A5E56] font-sans hidden sm:inline max-w-[240px] truncate" title={institutionLine}>
+                {institutionLine}
               </span>
             </div>
           </Link>

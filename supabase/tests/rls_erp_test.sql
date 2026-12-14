@@ -436,6 +436,54 @@ select tst.login('00000000-0000-0000-0000-000000000099');
 select tst.ok((select public.create_organization('new-school', 'New School', 'NS', 'ns@t.lk', null, 'standard', 1) ->> 'admin_invite_token') is not null,
               'super admin creates tenant with admin invite');
 select tst.ok((select count(*) >= 3 from public.platform_overview()), 'platform overview lists tenants');
+
+-- Branches: a college is the container; a branch is a separate tenant with its
+-- own admin, staff, students, finance and chart of accounts.
+select tst.ok(
+  (select public.platform_create_branch(
+     (select id from public.organizations where slug = 'new-school'),
+     'Colombo Branch', 'فرع كولومبو', null, 'branch@t.lk'
+   ) ->> 'parent_org_id') is not null,
+  'super admin creates a branch under a college'
+);
+select tst.ok(
+  (select count(*) = 1 from public.organizations
+   where parent_org_id = (select id from public.organizations where slug = 'new-school')),
+  'branch is stored under its college'
+);
+select tst.fails(
+  $$select public.platform_create_branch((select id from public.organizations where parent_org_id is not null limit 1), 'Nested', null, null, 'nested@t.lk')$$,
+  'a branch cannot contain another branch'
+);
+
+select tst.logout();
+insert into auth.users (id, email, raw_user_meta_data, email_confirmed_at)
+values ('00000000-0000-0000-0000-000000000050', 'branch@t.lk',
+        jsonb_build_object('account_type', 'guest', 'invite_token',
+          (select token from public.org_invitations where lower(email) = 'branch@t.lk')), now());
+select tst.ok(
+  (select p.role = 'admin' and p.is_approved and o.parent_org_id is not null
+   from public.profiles p join public.organizations o on o.id = p.org_id
+   where p.id = '00000000-0000-0000-0000-000000000050'),
+  'branch admin invite creates an approved admin inside the branch'
+);
+select tst.login('00000000-0000-0000-0000-000000000050');
+select tst.ok((select count(*) = 0 from public.profiles where org_id = public.default_org_id()),
+              'branch admin cannot see the main college users');
+select tst.ok((select count(*) = 0 from public.student_fees), 'branch admin cannot see the main college fees');
+select tst.ok((select count(*) > 10 from public.accounts), 'branch got its own chart of accounts');
+
+select tst.login('00000000-0000-0000-0000-000000000099');
+select tst.fails(
+  $$select public.platform_create_branch((select id from public.organizations where slug = 'new-school'), 'No Admin', null, null, null)$$,
+  'branch creation requires an admin e-mail'
+);
+select public.set_organization_status((select id from public.organizations where slug = 'new-school'), 'suspended');
+select tst.login('00000000-0000-0000-0000-000000000050');
+select tst.ok((select count(*) = 1 from public.profiles), 'suspending the college locks its branches');
+select tst.login('00000000-0000-0000-0000-000000000099');
+select public.set_organization_status((select id from public.organizations where slug = 'new-school'), 'active');
+
 select tst.login('00000000-0000-0000-0000-000000000001');
 select tst.ok((select (public.org_dashboard_stats() ->> 'students')::int >= 2), 'admin dashboard KPIs');
 

@@ -37,6 +37,7 @@ import {
   clearUserFeature,
 } from '../lib/platformControlApi';
 import { setActingOrg } from '../lib/erp/governanceApi';
+import { splitOrgHierarchy } from '../lib/orgHierarchy';
 import PageNavBar from '../components/PageNavBar';
 import { BroadcastTab, HealthTab, UserAuthActions } from '../components/platform/PlatformOps';
 import BreakGlassPanel from '../components/erp/ops/BreakGlassPanel';
@@ -45,7 +46,7 @@ import Icon from '../components/Icon';
 
 const NAV = [
   { id: 'overview', label: 'Overview', label_ar: 'نظرة عامة', icon: 'dashboard' },
-  { id: 'tenants', label: 'Institutions', label_ar: 'المؤسسات', icon: 'apartment' },
+  { id: 'tenants', label: 'Colleges & branches', label_ar: 'الكليات والفروع', icon: 'apartment' },
   { id: 'users', label: 'Users & roles', label_ar: 'المستخدمون والأدوار', icon: 'group' },
   { id: 'features', label: 'Feature access', label_ar: 'صلاحيات الميزات', icon: 'tune' },
   { id: 'communities', label: 'Communities', label_ar: 'المجتمعات', icon: 'diversity_3' },
@@ -117,6 +118,7 @@ export default function SuperAdminConsole() {
   const [invite, setInvite] = useState({
     email: '', fullName: '', accountType: 'staff', role: 'user', assignedTutorRole: 'none', approve: true,
   });
+  const [inviteOrgId, setInviteOrgId] = useState('');
   const [communities, setCommunities] = useState([]);
   const [communityForm, setCommunityForm] = useState({ kind: 'alumni', name_en: '', name_ar: '', description: '' });
   const [activeCommunity, setActiveCommunity] = useState(null);
@@ -167,6 +169,48 @@ export default function SuperAdminConsole() {
   const selectedOrg = useMemo(
     () => (controls?.organizations || []).find((o) => o.org_id === orgId) || null,
     [controls, orgId],
+  );
+  const orgHierarchy = useMemo(() => splitOrgHierarchy(controls?.organizations || []), [controls]);
+  const orgById = useMemo(
+    () => new Map((controls?.organizations || []).map((o) => [o.org_id, o])),
+    [controls],
+  );
+
+  // Keep the invite target following the header selector until the operator
+  // explicitly picks a branch in the invite form.
+  useEffect(() => {
+    setInviteOrgId(orgId || '');
+  }, [orgId]);
+
+  const orgName = (org) => {
+    if (!org) return '';
+    const own = tx(org.name_ar || org.name_en, org.name_en);
+    if (!org.parent_org_id) return own;
+    const parent = orgById.get(org.parent_org_id);
+    const parentName = parent
+      ? tx(parent.name_ar || parent.name_en, parent.name_en)
+      : org.parent_name || '';
+    return parentName ? `${parentName} — ${own}` : own;
+  };
+  const userOrgName = (u) => orgName(orgById.get(u.org_id)) || u.org_name || u.org_slug || '—';
+  const orgOptions = () => (
+    <>
+      {orgHierarchy.groups.map(({ college, branches }) => (
+        <optgroup key={college.org_id} label={tx(college.name_ar || college.name_en, college.name_en)}>
+          <option value={college.org_id}>
+            {tx(college.name_ar || college.name_en, college.name_en)} · {tx('الكلية الرئيسية', 'Main college')}
+          </option>
+          {branches.map((branch) => (
+            <option key={branch.org_id} value={branch.org_id}>
+              {tx(branch.name_ar || branch.name_en, branch.name_en)} · {tx('فرع', 'Branch')}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+      {orgHierarchy.orphans.map((branch) => (
+        <option key={branch.org_id} value={branch.org_id}>{branch.name_en} · {tx('فرع', 'Branch')}</option>
+      ))}
+    </>
   );
 
   if (auth.loading || !auth.isAuthenticated) {
@@ -330,13 +374,11 @@ export default function SuperAdminConsole() {
             <select
               className="rounded-lg border border-sand-border px-2 py-1.5 text-xs"
               name="platform_organization"
-              aria-label={tx('اختر المؤسسة', 'Select institution')}
+              aria-label={tx('اختر الكلية أو الفرع', 'Select college or branch')}
               value={orgId}
               onChange={(e) => setOrgId(e.target.value)}
             >
-              {(controls?.organizations || []).map((o) => (
-                <option key={o.org_id} value={o.org_id}>{tx(o.name_ar || o.name_en, o.name_en)}</option>
-              ))}
+              {orgOptions()}
             </select>
             <button type="button" className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white" onClick={() => enterCollege('dashboard')}>
               {tx('إدارة الكلية', 'Manage college')}
@@ -376,7 +418,7 @@ export default function SuperAdminConsole() {
                 </div>
               ))}
               <div className="md:col-span-4 rounded-[14px] border border-sand-border bg-paper-white p-5 flex flex-wrap gap-2">
-                {[['tenants', 'Create / manage colleges'], ['users', 'Invite / approve users'], ['features', 'Feature ACL'], ['communities', 'Communities'], ['finance', 'Open finance in ERP']].map(([id, label]) => (
+                {[['tenants', 'Colleges & branches'], ['users', 'Invite / assign users'], ['features', 'Feature ACL'], ['communities', 'Communities'], ['finance', 'Open finance in ERP']].map(([id, label]) => (
                   <button key={id} type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white" onClick={() => (id === 'finance' ? enterCollege('financehub') : setSection(id))}>
                     {label}
                   </button>
@@ -395,7 +437,16 @@ export default function SuperAdminConsole() {
             <section className="space-y-4">
               <div className="rounded-[14px] border border-sand-border bg-paper-white p-4 space-y-3">
                 <h3 className="font-serif font-semibold text-ink-green-900">Invite user (any role)</h3>
+                <p className="text-xs text-ink-text-muted">Pick the college or branch this account belongs to. It only sees that workspace.</p>
                 <div className="grid sm:grid-cols-3 gap-2">
+                  <select
+                    className="sm:col-span-3 rounded-lg border border-sand-border px-3 py-2 text-sm"
+                    aria-label={tx('الكلية أو الفرع', 'College or branch')}
+                    value={inviteOrgId}
+                    onChange={(e) => setInviteOrgId(e.target.value)}
+                  >
+                    {orgOptions()}
+                  </select>
                   <input className="rounded-lg border border-sand-border px-3 py-2 text-sm" placeholder="Email" value={invite.email} onChange={(e) => setInvite((i) => ({ ...i, email: e.target.value }))} />
                   <input className="rounded-lg border border-sand-border px-3 py-2 text-sm" placeholder="Full name" value={invite.fullName} onChange={(e) => setInvite((i) => ({ ...i, fullName: e.target.value }))} />
                   <select className="rounded-lg border border-sand-border px-3 py-2 text-sm" value={invite.accountType} onChange={(e) => setInvite((i) => ({ ...i, accountType: e.target.value }))}>
@@ -409,13 +460,13 @@ export default function SuperAdminConsole() {
                   </select>
                   <button
                     type="button"
-                    disabled={busy || !invite.email || !orgId}
+                    disabled={busy || !invite.email || !inviteOrgId}
                     className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"
                     onClick={async () => {
                       setBusy(true); setError('');
                       try {
                         const res = await platformInviteUser({
-                          orgId, email: invite.email, fullName: invite.fullName,
+                          orgId: inviteOrgId, email: invite.email, fullName: invite.fullName,
                           accountType: invite.accountType, role: invite.role,
                           assignedTutorRole: invite.assignedTutorRole, approve: invite.approve,
                         });
@@ -447,7 +498,7 @@ export default function SuperAdminConsole() {
                     <tr>
                       <th className="px-3 py-2">User</th>
                       <th className="px-3 py-2">Role</th>
-                      <th className="px-3 py-2">College</th>
+                      <th className="px-3 py-2">College / branch</th>
                       <th className="px-3 py-2">Status</th>
                       <th className="px-3 py-2" />
                     </tr>
@@ -464,7 +515,7 @@ export default function SuperAdminConsole() {
                           {u.assigned_tutor_role && u.assigned_tutor_role !== 'none' ? ` · ${u.assigned_tutor_role}` : ''}
                           {u.role !== 'user' ? ` · ${u.role}` : ''}
                         </td>
-                        <td className="px-3 py-2 text-xs">{u.org_name || u.org_slug || '—'}</td>
+                        <td className="px-3 py-2 text-xs">{userOrgName(u)}</td>
                         <td className="px-3 py-2">
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${u.is_approved ? 'bg-mint-wash-100 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
                             {u.is_approved ? 'Approved' : 'Pending'}
@@ -500,8 +551,13 @@ export default function SuperAdminConsole() {
                   </div>
                   <UserAuthActions userId={editUser.id} />
                   <div className="grid sm:grid-cols-3 gap-2">
-                    <select className="rounded-lg border border-sand-border px-3 py-2 text-sm" value={editUser.org_id || ''} onChange={(e) => setEditUser((u) => ({ ...u, org_id: e.target.value }))}>
-                      {(controls?.organizations || []).map((o) => <option key={o.org_id} value={o.org_id}>{o.name_en}</option>)}
+                    <select
+                      className="rounded-lg border border-sand-border px-3 py-2 text-sm"
+                      aria-label={tx('الكلية أو الفرع', 'College or branch')}
+                      value={editUser.org_id || ''}
+                      onChange={(e) => setEditUser((u) => ({ ...u, org_id: e.target.value }))}
+                    >
+                      {orgOptions()}
                     </select>
                     <select className="rounded-lg border border-sand-border px-3 py-2 text-sm" value={editUser.account_type} onChange={(e) => setEditUser((u) => ({ ...u, account_type: e.target.value }))}>
                       {['student', 'parent', 'tutor', 'staff', 'guest'].map((v) => <option key={v} value={v}>{v}</option>)}

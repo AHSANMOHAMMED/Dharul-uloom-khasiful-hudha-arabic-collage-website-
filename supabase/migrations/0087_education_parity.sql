@@ -62,7 +62,7 @@ create index if not exists idx_student_logs_student_date
 drop trigger if exists trg_student_logs_updated_at on public.student_logs;
 create trigger trg_student_logs_updated_at
   before update on public.student_logs
-  for each row execute function public.tg_set_updated_at();
+  for each row execute function public.set_updated_at();
 
 select public.apply_tenant_scope('student_logs', 'student_id');
 

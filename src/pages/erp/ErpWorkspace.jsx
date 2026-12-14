@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatures } from '../../context/FeatureFlagsContext';
+import { useTenant } from '../../context/TenantContext';
 import { Loading, useLang } from '../../components/erp/ui';
 import PageNavBar from '../../components/PageNavBar';
 import Icon from '../../components/Icon';
@@ -171,6 +172,7 @@ function ActingOrgBanner({ userId }) {
 export default function ErpWorkspace() {
   const auth = useAuth();
   const { enabled, loading: featuresLoading } = useFeatures();
+  const { tenant, parentTenant } = useTenant();
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -187,6 +189,10 @@ export default function ErpWorkspace() {
   }, [auth, enabled]);
   const activeId = params.get('module');
   const active = visible.find((m) => m.id === activeId) || visible[0];
+  const orgLabel = (org) => (org ? (lang === 'ar' && org.name_ar ? org.name_ar : org.name_en || org.slug) : '');
+  const workspaceLabel = tenant?.parent_org_id
+    ? [orgLabel(parentTenant), orgLabel(tenant)].filter(Boolean).join(' — ')
+    : orgLabel(tenant);
 
   useEffect(() => {
     if (auth.loading) return;
@@ -266,7 +272,11 @@ export default function ErpWorkspace() {
                 <div className="text-xs uppercase tracking-wider text-[#0B3B2E] font-bold">
                   {t('College ERP', 'نظام إدارة الكلية')}
                 </div>
-                <div className="text-[11px] text-slate-500 truncate">{auth.user?.username} · {t('Profile', 'الملف')}</div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {auth.isSuperAdmin
+                    ? `${auth.user?.username} · ${t('Profile', 'الملف')}`
+                    : workspaceLabel || `${auth.user?.username} · ${t('Profile', 'الملف')}`}
+                </div>
               </div>
             </Link>
             <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible">
@@ -335,6 +345,18 @@ export default function ErpWorkspace() {
             ]}
           />
           {auth.isSuperAdmin && <ActingOrgBanner userId={auth.user?.id} />}
+          {!auth.isSuperAdmin && workspaceLabel && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-xs">
+              <Icon name="apartment" className="text-[16px] text-[#0B3B2E]" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {tenant?.parent_org_id ? t('Branch', 'الفرع') : t('College', 'الكلية')}
+              </span>
+              <span className="font-semibold text-[#0B3B2E]">{workspaceLabel}</span>
+              {tenant?.code && (
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">{tenant.code}</span>
+              )}
+            </div>
+          )}
           <Suspense fallback={<Loading />}>
             <ActiveModule key={active.id} />
           </Suspense>

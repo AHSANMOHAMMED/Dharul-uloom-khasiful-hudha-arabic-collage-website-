@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, Field, Input, Modal, PageHeader, Select, Stat, Table, useAsync, useLang } from '../ui';
-import { formatDate, formatMoney, rpc } from '../../../lib/erp/rpc';
-import { updatePlatformOrg, setOrgBundle } from '../../../lib/platformApi';
+import { formatMoney, rpc } from '../../../lib/erp/rpc';
+import { updatePlatformOrg, setOrgBundle, createBranch } from '../../../lib/platformApi';
 import { getOrganizationById } from '../../../lib/orgApi';
+import { flattenOrgHierarchy, splitOrgHierarchy } from '../../../lib/orgHierarchy';
 import {
   DEFAULT_TENANT_BUNDLES,
   TENANT_MODULE_BUNDLES,
@@ -33,6 +34,8 @@ export default function PlatformPanel() {
   const [busy, run] = useAction();
   const [create, setCreate] = useState(null);
   const [created, setCreated] = useState(null);
+  const [branchCreate, setBranchCreate] = useState(null);
+  const [createdBranch, setCreatedBranch] = useState(null);
   const [edit, setEdit] = useState(null);
   const [bundleEdit, setBundleEdit] = useState(null);
   const [details, setDetails] = useState(null);
@@ -78,6 +81,40 @@ export default function PlatformPanel() {
       reload();
     }
   };
+  const openBranchCreate = (college) => setBranchCreate({
+    parent: college,
+    name_en: '',
+    name_ar: '',
+    code: '',
+    admin_email: '',
+    plan: college.plan,
+    max_students: '',
+  });
+  const submitBranch = async () => {
+    if (!branchCreate) return;
+    if (!branchCreate.name_en.trim() || !branchCreate.admin_email.trim()) {
+      window.alert(t('Branch name and admin e-mail are required.', 'اسم الفرع وبريد المسؤول مطلوبان.'));
+      return;
+    }
+    const res = await run(() => createBranch({
+      parentId: branchCreate.parent.org_id,
+      nameEn: branchCreate.name_en.trim(),
+      nameAr: branchCreate.name_ar.trim(),
+      code: branchCreate.code.trim().toUpperCase(),
+      adminEmail: branchCreate.admin_email.trim().toLowerCase(),
+      plan: branchCreate.plan,
+      maxStudents: branchCreate.max_students ? Number(branchCreate.max_students) : null,
+    }), t('Branch created', 'تم إنشاء الفرع'));
+    if (res.ok) {
+      setCreatedBranch({
+        ...res.data,
+        name_en: branchCreate.name_en.trim(),
+        parent_name: branchCreate.parent.name_en,
+      });
+      setBranchCreate(null);
+      reload();
+    }
+  };
   const openBundleEditor = async (o) => {
     const org = await getOrganizationById(o.org_id);
     setBundleEdit({
@@ -118,8 +155,8 @@ export default function PlatformPanel() {
 
   return (
     <div>
-      <PageHeader title={t('SaaS platform', 'المنصة')} subtitle={t('Tenants, subscriptions and onboarding.', 'المؤسسات والاشتراكات والتهيئة.')}
-        actions={<><Button variant="secondary" onClick={reload}>{t('Refresh', 'تحديث')}</Button><Button onClick={() => setCreate({ ...EMPTY })}>{t('New organization', 'مؤسسة جديدة')}</Button></>} />
+      <PageHeader title={t('Colleges & branches', 'الكليات والفروع')} subtitle={t('Each college can run separate branches with their own staff, students and finance.', 'يمكن لكل كلية تشغيل فروع منفصلة بموظفيها وطلابها وماليتها.')}
+        actions={<><Button variant="secondary" onClick={reload}>{t('Refresh', 'تحديث')}</Button><Button onClick={() => setCreate({ ...EMPTY })}>{t('New college', 'كلية جديدة')}</Button></>} />
       {created && (
         <div className="mb-6 rounded-2xl border border-emerald-700 bg-emerald-950/40 p-4 text-sm text-emerald-100">
           <div className="font-bold mb-1">{t('Organization', 'المؤسسة')} “{created.slug}” {t('created.', 'أنشئت.')}</div>
@@ -128,28 +165,52 @@ export default function PlatformPanel() {
           <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setCreated(null)}>{t('Dismiss', 'إغلاق')}</Button></div>
         </div>
       )}
+      {createdBranch && (
+        <div className="mb-6 rounded-2xl border border-emerald-700 bg-emerald-950/40 p-4 text-sm text-emerald-100">
+          <div className="font-bold mb-1">
+            {t('Branch', 'الفرع')} “{createdBranch.name_en}” {t('under', 'تحت')} “{createdBranch.parent_name}” {t('created.', 'أنشئ.')}
+          </div>
+          {t('Ask', 'اطلب من')} <b>{createdBranch.admin_email}</b> {t('to sign up with that e-mail; they become the branch admin automatically. Admin invite token:', 'التسجيل بهذا البريد ليصبح مسؤول الفرع تلقائيًا. رمز الدعوة:')}
+          <div className="font-mono break-all mt-1 text-emerald-300">{createdBranch.admin_invite_token}</div>
+          <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setCreatedBranch(null)}>{t('Dismiss', 'إغلاق')}</Button></div>
+        </div>
+      )}
       <AsyncView state={state}>
-        {(rows) => (
+        {(rows) => {
+          const hierarchy = splitOrgHierarchy(rows);
+          const flatRows = flattenOrgHierarchy(rows);
+          const branchCount = flatRows.filter((o) => o.is_branch).length;
+          return (
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <Stat label={t('Organizations', 'المؤسسات')} value={rows.length} tone="gray" />
+              <Stat label={t('Colleges', 'الكليات')} value={hierarchy.groups.length} tone="gray" />
+              <Stat label={t('Branches', 'الفروع')} value={branchCount} tone="blue" />
               <Stat label={t('Active', 'نشطة')} value={rows.filter((o) => ['active', 'trial'].includes(o.status)).length} />
               <Stat label={t('Students', 'الطلاب')} value={rows.reduce((s, o) => s + Number(o.students), 0)} tone="blue" />
-              <Stat label={t('Employees', 'الموظفون')} value={rows.reduce((s, o) => s + Number(o.employees), 0)} tone="blue" />
               <Stat label={t('Collected (all)', 'المحصل (الكل)')} value={formatMoney(rows.reduce((s, o) => s + Number(o.collected), 0))} />
             </div>
-            <Card title={t('Tenants', 'المؤسسات')}>
-              <Table rows={rows} rowKey="org_id" empty={t('No organizations.', 'لا توجد مؤسسات.')} columns={[
-                { key: 'name_en', label: t('Organization', 'المؤسسة'), render: (o) => <div><div className="font-semibold">{o.name_en}</div><div className="text-xs text-gray-500">{o.slug} · {o.code}</div></div> },
+            <Card title={t('Colleges & branches', 'الكليات والفروع')}>
+              <Table rows={flatRows} rowKey="org_id" empty={t('No colleges yet.', 'لا توجد كليات بعد.')} columns={[
+                { key: 'name_en', label: t('College / branch', 'الكلية / الفرع'), render: (o) => (
+                  <div className={o.is_branch ? 'ps-4' : ''}>
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                      {o.is_branch && <span className="text-gray-400" aria-hidden="true">↳</span>}
+                      <span>{o.name_en}</span>
+                      {o.is_branch && <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700">{t('Branch', 'فرع')}</span>}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {o.slug} · {o.code}
+                      {!o.is_branch && ` · ${Number(o.branches) || 0} ${t('branches', 'فرع')}`}
+                    </div>
+                  </div>
+                ) },
+                { key: 'parent_name', label: t('College', 'الكلية'), render: (o) => (o.is_branch ? (o.parent_name || '—') : <span className="text-xs text-gray-400">{t('Main college', 'الكلية الرئيسية')}</span>) },
                 { key: 'plan', label: t('Plan', 'الخطة'), render: (o) => planLabel(o.plan) },
                 { key: 'students', label: t('Students', 'الطلاب'), render: (o) => (
                   <span className={o.max_students && Number(o.students) >= o.max_students ? 'text-red-400 font-bold' : ''}>{o.students}{o.max_students ? ` / ${o.max_students}` : ''}</span>
                 ) },
                 { key: 'employees', label: t('Employees', 'الموظفون') },
-                { key: 'parents', label: t('Parents', 'الأولياء') },
-                { key: 'invoiced', label: t('Invoiced', 'المفوتر'), render: (o) => formatMoney(o.invoiced) },
                 { key: 'collected', label: t('Collected', 'المحصل'), render: (o) => formatMoney(o.collected) },
-                { key: 'created_at', label: t('Since', 'منذ'), render: (o) => formatDate(o.created_at) },
                 { key: 'status', label: t('Status', 'الحالة'), render: (o) => (
                   <div className="space-y-1 min-w-[130px]">
                     <Badge tone={{ active: 'green', trial: 'amber', suspended: 'red' }[o.status] || 'gray'}>{statusLabel(o.status)}</Badge>
@@ -158,7 +219,10 @@ export default function PlatformPanel() {
                 ) },
                 { key: 'act', label: '', render: (o) => (
                   <div className="flex flex-wrap gap-1 justify-end">
-                    <Button size="sm" disabled={busy} onClick={() => manage(o)}>{t('Manage this institution', 'إدارة هذه المؤسسة')}</Button>
+                    <Button size="sm" disabled={busy} onClick={() => manage(o)}>{t('Manage', 'إدارة')}</Button>
+                    {!o.is_branch && (
+                      <Button size="sm" variant="secondary" disabled={busy} onClick={() => openBranchCreate(o)}>{t('New branch', 'فرع جديد')}</Button>
+                    )}
                     <Button size="sm" variant="secondary" onClick={() => openBundleEditor(o)}>{t('Modules & Branding', 'الوحدات والهوية')}</Button>
                     <Button size="sm" variant="secondary" onClick={() => setEdit({ org_id: o.org_id, name_en: o.name_en, plan: o.plan, max_students: o.max_students ?? '' })}>{t('Plan', 'الخطة')}</Button>
                     <Button size="sm" variant="secondary" onClick={() => setDetails(o)}>{t('Details', 'التفاصيل')}</Button>
@@ -168,7 +232,8 @@ export default function PlatformPanel() {
               ]} />
             </Card>
           </div>
-        )}
+          );
+        }}
       </AsyncView>
       <Modal open={Boolean(create)} title={t('New organization', 'مؤسسة جديدة')} onClose={() => setCreate(null)}
         footer={<><Button variant="ghost" onClick={() => setCreate(null)}>{t('Cancel', 'إلغاء')}</Button>
@@ -289,6 +354,57 @@ export default function PlatformPanel() {
                 })}
               </div>
             </div>
+          </div>
+        )}
+      </Modal>
+      <Modal open={Boolean(branchCreate)} title={`${t('New branch under', 'فرع جديد تحت')} ${branchCreate?.parent?.name_en || ''}`} onClose={() => setBranchCreate(null)}
+        footer={<><Button variant="ghost" onClick={() => setBranchCreate(null)}>{t('Cancel', 'إلغاء')}</Button>
+          <Button disabled={busy || !branchCreate?.name_en || !branchCreate?.admin_email} onClick={submitBranch}>{t('Create branch', 'إنشاء الفرع')}</Button></>}>
+        {branchCreate && (
+          <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="rounded-xl border border-sand-border bg-parchment-50 p-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-text-muted">{t('Parent college', 'الكلية الأم')}</p>
+              <p className="mt-1 font-serif font-semibold text-ink-green-900">{branchCreate.parent.name_en}</p>
+              <p className="text-xs text-ink-text-muted">{branchCreate.parent.slug} · {branchCreate.parent.code}</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={t('Branch name (English)', 'اسم الفرع (إنجليزي)')}>
+                <Input
+                  value={branchCreate.name_en}
+                  onChange={(e) => {
+                    const name_en = e.target.value;
+                    setBranchCreate((prev) => ({
+                      ...prev,
+                      name_en,
+                      code: prev.code || codeFromName(name_en),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label={t('Branch name (Arabic)', 'اسم الفرع (عربي)')}>
+                <Input dir="rtl" value={branchCreate.name_ar} onChange={(e) => setBranchCreate({ ...branchCreate, name_ar: e.target.value })} />
+              </Field>
+              <Field label={t('Short code', 'الرمز المختصر')} hint={t('Optional — generated from the name', 'اختياري — يُشتق من الاسم')}>
+                <Input maxLength={6} value={branchCreate.code} onChange={(e) => setBranchCreate({ ...branchCreate, code: e.target.value })} />
+              </Field>
+              <Field label={t('Plan', 'الخطة')}>
+                <Select value={branchCreate.plan} onChange={(e) => setBranchCreate({ ...branchCreate, plan: e.target.value })} options={PLANS.map((p) => ({ value: p, label: planLabel(p) }))} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Field label={t('Branch admin e-mail', 'بريد مسؤول الفرع')} hint={t('They become the branch admin when they sign up.', 'يصبح مسؤول الفرع عند التسجيل بهذا البريد.')}>
+                  <Input type="email" value={branchCreate.admin_email} onChange={(e) => setBranchCreate({ ...branchCreate, admin_email: e.target.value })} />
+                </Field>
+              </div>
+              <Field label={t('Max students', 'الحد الأقصى للطلاب')} hint={t('Blank inherits the college limit', 'فارغ = يرث حد الكلية')}>
+                <Input type="number" min="1" value={branchCreate.max_students} onChange={(e) => setBranchCreate({ ...branchCreate, max_students: e.target.value })} />
+              </Field>
+            </div>
+            <p className="text-xs text-ink-text-muted">
+              {t(
+                'The branch inherits the college branding and enabled modules. Its admin can then create the branch accountant, treasurer and other staff — all scoped to this branch only.',
+                'يرث الفرع هوية الكلية والوحدات المفعّلة. يستطيع مسؤول الفرع بعد ذلك إنشاء المحاسب وأمين الصندوق وبقية الموظفين — داخل هذا الفرع فقط.',
+              )}
+            </p>
           </div>
         )}
       </Modal>

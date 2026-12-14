@@ -143,7 +143,7 @@ export async function fetchActiveTenant(orgId = null) {
   if (orgId) {
     const { data, error } = await supabase
       .from('organizations')
-      .select('id, slug, code, name_en, name_ar, branding, settings, plan, status')
+      .select('id, slug, code, name_en, name_ar, branding, settings, plan, status, parent_org_id')
       .eq('id', orgId)
       .maybeSingle();
     if (!error && data) return data;

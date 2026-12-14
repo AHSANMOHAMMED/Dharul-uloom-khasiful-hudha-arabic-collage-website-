@@ -129,8 +129,17 @@ export default function Icon({ name, className = '', size, ...props }) {
       case 'health_and_safety':
       case 'self_improvement':
       case 'heart':
+      case 'favorite_border':
         return (
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+        );
+
+      case 'favorite':
+        return (
+          <path
+            d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+            fill="currentColor"
+          />
         );
 
       case 'filter_alt':
@@ -141,6 +150,7 @@ export default function Icon({ name, className = '', size, ...props }) {
       case 'apartment':
       case 'corporate_fare':
       case 'hostel':
+      case 'domain':
         return (
           <>
             <rect x="4" y="2" width="16" height="20" rx="2" />
@@ -421,6 +431,10 @@ export default function Icon({ name, className = '', size, ...props }) {
       case 'chevron_down':
       case 'expand_more':
         return <polyline points="6 9 12 15 18 9" />;
+
+      case 'chevron_up':
+      case 'expand_less':
+        return <polyline points="18 15 12 9 6 15" />;
 
       case 'open_in_new':
         return (
@@ -866,6 +880,126 @@ export default function Icon({ name, className = '', size, ...props }) {
             <rect x="9" y="2" width="6" height="11" rx="3" />
             <path d="M5 10a7 7 0 0 0 14 0" />
             <path d="M12 17v5M8 22h8" />
+          </>
+        );
+
+      case 'home':
+        return (
+          <>
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            <polyline points="9 22 9 12 15 12 15 22" />
+          </>
+        );
+
+      case 'bookmark':
+      case 'bookmark_border':
+        return <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />;
+
+      case 'photo_camera':
+      case 'camera':
+      case 'camera_alt':
+        return (
+          <>
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+            <circle cx="12" cy="13" r="3" />
+          </>
+        );
+
+      case 'document_scanner':
+      case 'scanner':
+        return (
+          <>
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <line x1="7" y1="12" x2="17" y2="12" />
+            <line x1="8" y1="8" x2="16" y2="8" />
+            <line x1="8" y1="16" x2="14" y2="16" />
+          </>
+        );
+
+      case 'person_off':
+        return (
+          <>
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <line x1="17" y1="8" x2="22" y2="13" />
+            <line x1="22" y1="8" x2="17" y2="13" />
+          </>
+        );
+
+      case 'grading':
+        return (
+          <>
+            <line x1="4" y1="6" x2="20" y2="6" />
+            <line x1="4" y1="10" x2="20" y2="10" />
+            <line x1="4" y1="14" x2="12" y2="14" />
+            <line x1="4" y1="18" x2="12" y2="18" />
+            <polyline points="15 17 17 19 21 15" />
+          </>
+        );
+
+      case 'lock_clock':
+        return (
+          <>
+            <rect x="3" y="11" width="12" height="10" rx="2" />
+            <path d="M6 11V7a3 3 0 0 1 6 0v4" />
+            <circle cx="17.5" cy="17.5" r="4.5" />
+            <polyline points="17.5 15.5 17.5 17.5 19 18.5" />
+          </>
+        );
+
+      case 'edit_document':
+        return (
+          <>
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <path d="M10.5 16.5 16 11l1.5 1.5L12 18l-2 .5.5-2z" />
+          </>
+        );
+
+      case 'newspaper':
+        return (
+          <>
+            <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" />
+            <line x1="10" y1="14" x2="18" y2="14" />
+            <line x1="10" y1="18" x2="15" y2="18" />
+            <rect x="10" y="6" width="8" height="4" />
+          </>
+        );
+
+      case 'time_to_leave':
+      case 'directions_car':
+      case 'car':
+        return (
+          <>
+            <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" />
+            <circle cx="7" cy="17" r="2" />
+            <path d="M9 17h6" />
+            <circle cx="17" cy="17" r="2" />
+          </>
+        );
+
+      case 'history':
+        return (
+          <>
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <polyline points="12 7 12 12 15 14" />
+          </>
+        );
+
+      case 'monitor_heart':
+      case 'activity':
+        return <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />;
+
+      case 'emergency':
+        return (
+          <>
+            <line x1="12" y1="2" x2="12" y2="22" />
+            <line x1="3.34" y1="7" x2="20.66" y2="17" />
+            <line x1="20.66" y1="7" x2="3.34" y2="17" />
           </>
         );
 

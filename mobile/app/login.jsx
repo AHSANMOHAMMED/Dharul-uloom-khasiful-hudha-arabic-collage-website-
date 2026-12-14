@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../lib/auth';
-import { View, StyleSheet, Alert, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
+import { Image, View, StyleSheet, Alert, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
@@ -72,7 +72,7 @@ export default function Login() {
             <Txt style={styles.langText}>{t('lang.toggle')}</Txt>
           </Pressable>
           <View style={styles.logo}>
-            <Txt style={styles.logoText}>ك</Txt>
+            <Image source={require('../assets/icon.png')} style={styles.logoImg} accessibilityLabel={t('app.fullName')} />
           </View>
           <Txt style={styles.brand} center>{t('app.fullName')}</Txt>
           <Txt style={styles.tagline} center>{t('app.tagline')}</Txt>
@@ -126,8 +126,8 @@ const styles = StyleSheet.create({
   top: { alignItems: 'center', paddingHorizontal: 24, paddingBottom: 24, gap: 6 },
   lang: { position: 'absolute', top: 0, right: 16, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.gold },
   langText: { color: colors.gold, fontWeight: '700' },
-  logo: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center', marginTop: 32 },
-  logoText: { fontSize: 36, color: colors.primaryDark, fontWeight: '800' },
+  logo: { width: 80, height: 80, borderRadius: 40, backgroundColor: colors.white, borderWidth: 2, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center', marginTop: 32, overflow: 'hidden' },
+  logoImg: { width: 74, height: 74, borderRadius: 37 },
   brand: { color: colors.white, fontSize: 22, fontWeight: '800' },
   tagline: { color: '#a7f3d0' },
   card: { marginHorizontal: 16, padding: 20, gap: 12 },

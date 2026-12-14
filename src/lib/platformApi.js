@@ -224,6 +224,21 @@ export async function setOrgBundle(orgId, branding = null, features = null) {
     p_features: features,
   }));
 }
+
+/** Create a branch under a college (Super Admin only). */
+export async function createBranch(payload) {
+  return unwrap('platform_create_branch', await supabase.rpc('platform_create_branch', {
+    p_parent: payload.parentId,
+    p_name_en: payload.nameEn,
+    p_name_ar: payload.nameAr || null,
+    p_code: payload.code || null,
+    p_admin_email: payload.adminEmail,
+    p_plan: payload.plan || null,
+    p_max_students: payload.maxStudents ?? null,
+    p_branding: payload.branding || null,
+    p_features: payload.features || null,
+  }));
+}
 export async function fetchOrgInvitations(orgId) {
   return unwrap('platform_org_invitations', await supabase.rpc('platform_org_invitations', { p_org: orgId }));
 }
