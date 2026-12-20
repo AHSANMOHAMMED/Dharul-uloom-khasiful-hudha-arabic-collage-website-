@@ -46,6 +46,8 @@ jobs:
         run: npm run test:e2e
         env:
           CI: true
+          VITE_SUPABASE_URL: https://mock.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1vY2siLCJyb2xlIjoiYW5vbiJ9.mock
 
   security:
     name: Security — dependency & secret audit
