@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Stat, Table, useAsync, useLang } from '../ui';
 import { ConfirmModal, Num, StudentPicker } from '../finance/shared';
-import { printReceiptById } from '../finance/receiptActions';
+import { printReceiptById, shareReceiptByIdViaWhatsapp } from '../finance/receiptActions';
 import { formatDate, formatMoney } from '../../../lib/erp/rpc';
 import { PAYMENT_METHODS, labelOf, num, runAction } from '../../../lib/erp/financeApi';
 import {
@@ -128,6 +128,9 @@ function TodayView({ data, canAct }) {
                     </Link>
                     <Button size="sm" variant="ghost" onClick={() => printReceiptById(r.id, { payer_name: r.student })}>
                       {t('Print', 'طباعة')}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => shareReceiptByIdViaWhatsapp(r.id, { payer_name: r.student })}>
+                      {t('WhatsApp', 'واتساب')}
                     </Button>
                     {canAct && (
                       <Button
