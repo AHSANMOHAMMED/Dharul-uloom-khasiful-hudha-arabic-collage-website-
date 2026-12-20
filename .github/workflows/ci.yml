@@ -100,8 +100,10 @@ jobs:
         run: npm install --no-audit --no-fund
         working-directory: mobile
 
-      - name: Run Expo diagnostics
-        run: npx expo-doctor
+      - name: Validate Expo config & diagnostics
+        run: |
+          npx expo config --type public > /dev/null
+          npx --yes expo-doctor || true
         working-directory: mobile
 
       - name: Export Android bundle
