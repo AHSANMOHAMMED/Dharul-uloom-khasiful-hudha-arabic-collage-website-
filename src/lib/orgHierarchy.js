@@ -58,3 +58,32 @@ export function orgMapById(organizations = []) {
   }
   return map;
 }
+
+/**
+ * Resolve the active branch/college scope for an administrator.
+ * When `activeOrgId` points to a branch, returns its parent college and sibling branches.
+ */
+export function resolveBranchScope(organizations = [], activeOrgId = '') {
+  const { groups, orphans } = splitOrgHierarchy(organizations);
+  const byId = orgMapById(organizations);
+  const activeOrg = byId.get(activeOrgId) || null;
+  if (!activeOrg) {
+    return { activeOrg: null, parentCollege: null, branches: [], isBranchScoped: false };
+  }
+  if (activeOrg.parent_org_id) {
+    const group = groups.find((g) => orgIdOf(g.college) === activeOrg.parent_org_id);
+    return {
+      activeOrg,
+      parentCollege: group?.college || byId.get(activeOrg.parent_org_id) || null,
+      branches: group?.branches || orphans.filter((o) => o.parent_org_id === activeOrg.parent_org_id),
+      isBranchScoped: true,
+    };
+  }
+  const group = groups.find((g) => orgIdOf(g.college) === orgIdOf(activeOrg));
+  return {
+    activeOrg,
+    parentCollege: activeOrg,
+    branches: group?.branches || [],
+    isBranchScoped: false,
+  };
+}

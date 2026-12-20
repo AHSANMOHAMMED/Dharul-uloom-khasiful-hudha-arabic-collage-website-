@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { AsyncView, Badge, Button, Card, Field, Input, Modal, PageHeader, Select, StatusBadge, Table, Tabs, useAsync, useLang } from '../ui';
-import { downloadCsv, formatMoney, queryAll, rpc, updateRow } from '../../../lib/erp/rpc';
-import { createOrgUserAccount } from '../../../lib/orgApi';
+import { downloadCsv, formatMoney, queryAll, rpc } from '../../../lib/erp/rpc';
+import { createOrgUserAccount, listCollegeBranches } from '../../../lib/orgApi';
+import { useTenant } from '../../../context/TenantContext';
 import { toast } from 'react-toastify';
 import { useUrlState } from '../../../lib/useTabParam';
 import { ClassSelect } from './common';
@@ -20,10 +21,35 @@ function compareIndexNo(a, b) {
   return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+const EMPTY_NEW_STUDENT = {
+  full_name: '',
+  email: '',
+  password: '',
+  index_number: '',
+  class_number: '',
+  phone: '',
+  admission_no: '',
+  admission_date: '',
+  date_of_birth: '',
+  gender: '',
+  nationality: 'Sri Lankan',
+  address: '',
+  city: '',
+  guardian_name: '',
+  guardian_relationship: '',
+  guardian_phone: '',
+  guardian_email: '',
+  emergency_contact: '',
+  branch_id: '',
+};
+
 export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
   const { t } = useLang();
   const auth = useAuth();
+  const { tenant } = useTenant();
   const canCreateStudent = auth.isAdmin || auth.isPrincipal || auth.isVP || auth.isAdmissionsStaff;
+  const canAssignBranch = auth.isAdmin || auth.isPrincipal || auth.isSuperAdmin;
+  const [branches, setBranches] = useState([]);
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
   const [approval, setApproval] = useState('');
@@ -35,23 +61,19 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
   const [remindTarget, setRemindTarget] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [newStudent, setNewStudent] = useState({
-    full_name: '',
-    email: '',
-    password: '',
-    index_number: '',
-    class_number: '',
-    phone: '',
-    guardian_name: '',
-    guardian_phone: '',
-  });
+  const [newStudent, setNewStudent] = useState(EMPTY_NEW_STUDENT);
+
+  useEffect(() => {
+    if (!canAssignBranch) return;
+    listCollegeBranches().then((rows) => setBranches(Array.isArray(rows) ? rows : [])).catch(() => {});
+  }, [canAssignBranch, tenant?.id]);
 
   const [state, reload] = useAsync(async () => {
     const [profiles, openFees] = await Promise.all([
       queryAll(
         'profiles',
         (b) =>
-          b.select('id, full_name, email, phone, index_number, class_number, is_approved, created_at, student_details(status, admission_no, guardian_phone)')
+          b.select('id, org_id, full_name, email, phone, index_number, class_number, is_approved, created_at, student_details(status, admission_no, guardian_name, guardian_phone)')
             .eq('account_type', 'student')
             .order('index_number', { ascending: true, nullsFirst: false })
             .order('full_name')
@@ -93,7 +115,7 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
       if (approval === 'pending' && s.is_approved) return false;
       if (arrearsOnly && s.arrears <= 0) return false;
       if (!needle) return true;
-      return [s.full_name, s.email, s.index_number, s.phone, s.student_details?.admission_no]
+      return [s.full_name, s.email, s.index_number, s.phone, s.student_details?.admission_no, s.student_details?.guardian_name, s.student_details?.guardian_phone]
         .some((v) => (v || '').toLowerCase().includes(needle));
     });
 
@@ -161,7 +183,16 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
       actions={
         <>
           {canCreateStudent && (
-            <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>+ {t('Add Student', 'إضافة طالب')}</Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setNewStudent({ ...EMPTY_NEW_STUDENT, branch_id: tenant?.id || '' });
+                setCreateOpen(true);
+              }}
+            >
+              + {t('Add Student', 'إضافة طالب')}
+            </Button>
           )}
           <Button variant="secondary" size="sm" onClick={exportCsv} disabled={!rows.length}>{t('CSV', 'CSV')}</Button>
           <Button variant="secondary" size="sm" onClick={reload}>{t('Refresh', 'تحديث')}</Button>
@@ -290,32 +321,40 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
               setCreating(true);
               try {
                 const res = await createOrgUserAccount({
-                  fullName: newStudent.full_name.trim(),
+                  username: newStudent.full_name.trim(),
                   email: newStudent.email.trim(),
                   password: newStudent.password,
                   phone: newStudent.phone.trim() || null,
                   accountType: 'student',
-                  approve: true,
+                  isApproved: true,
                 });
-                const uid = res?.user_id;
+                const uid = res?.id || res?.user_id;
                 if (uid) {
-                  if (newStudent.index_number.trim() || newStudent.class_number) {
-                    await updateRow('profiles', uid, {
-                      index_number: newStudent.index_number.trim() || null,
-                      class_number: newStudent.class_number ? Number(newStudent.class_number) : null,
-                    });
-                  }
-                  if (newStudent.guardian_name.trim() || newStudent.guardian_phone.trim()) {
-                    await rpc('upsert_student_details_admin', {
-                      p_profile_id: uid,
-                      p_guardian_name: newStudent.guardian_name.trim() || null,
-                      p_guardian_phone: newStudent.guardian_phone.trim() || null,
-                    }).catch(() => {});
-                  }
+                  await rpc('upsert_student_details_admin', {
+                    p_profile_id: uid,
+                    p_full_name: newStudent.full_name.trim(),
+                    p_phone: newStudent.phone.trim() || null,
+                    p_index_number: newStudent.index_number.trim() || null,
+                    p_class_number: newStudent.class_number ? Number(newStudent.class_number) : null,
+                    p_is_approved: true,
+                    p_branch_id: newStudent.branch_id || null,
+                    p_admission_no: newStudent.admission_no.trim() || null,
+                    p_admission_date: newStudent.admission_date || null,
+                    p_date_of_birth: newStudent.date_of_birth || null,
+                    p_gender: newStudent.gender || null,
+                    p_nationality: newStudent.nationality.trim() || 'Sri Lankan',
+                    p_address: newStudent.address.trim() || null,
+                    p_city: newStudent.city.trim() || null,
+                    p_guardian_name: newStudent.guardian_name.trim() || null,
+                    p_guardian_relationship: newStudent.guardian_relationship.trim() || null,
+                    p_guardian_phone: newStudent.guardian_phone.trim() || null,
+                    p_guardian_email: newStudent.guardian_email.trim() || null,
+                    p_emergency_contact: newStudent.emergency_contact.trim() || null,
+                  });
                 }
                 toast.success(t('Student account created.', 'تم إنشاء حساب الطالب.'));
                 setCreateOpen(false);
-                setNewStudent({ full_name: '', email: '', password: '', index_number: '', class_number: '', phone: '', guardian_name: '', guardian_phone: '' });
+                setNewStudent({ ...EMPTY_NEW_STUDENT, branch_id: tenant?.id || '' });
                 reload();
               } catch (err) {
                 toast.error(err?.message || t('Could not create student', 'تعذر إنشاء الطالب'));
@@ -325,7 +364,7 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
             }}
             className="space-y-3"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[65vh] overflow-y-auto pr-1">
               <Field label={t('Full name', 'الاسم الكامل')}>
                 <Input value={newStudent.full_name} onChange={(e) => setNewStudent((s) => ({ ...s, full_name: e.target.value }))} required />
               </Field>
@@ -344,11 +383,55 @@ export function Directory({ initialDetailTab = null, backLabel = null } = {}) {
               <Field label={t('Phone', 'الهاتف')}>
                 <Input value={newStudent.phone} onChange={(e) => setNewStudent((s) => ({ ...s, phone: e.target.value }))} />
               </Field>
+              {canAssignBranch && branches.length > 1 && (
+                <Field label={t('Branch / campus', 'الفرع')}>
+                  <Select
+                    value={newStudent.branch_id || tenant?.id || ''}
+                    onChange={(e) => setNewStudent((s) => ({ ...s, branch_id: e.target.value }))}
+                    options={branches.map((b) => ({
+                      value: b.org_id,
+                      label: b.parent_org_id ? `↳ ${b.name_en} (${b.code})` : `${b.name_en} (${t('Main', 'الرئيسي')})`,
+                    }))}
+                  />
+                </Field>
+              )}
+              <Field label={t('Admission no.', 'رقم القبول')}>
+                <Input value={newStudent.admission_no} onChange={(e) => setNewStudent((s) => ({ ...s, admission_no: e.target.value }))} />
+              </Field>
+              <Field label={t('Admission date', 'تاريخ القبول')}>
+                <Input type="date" value={newStudent.admission_date} onChange={(e) => setNewStudent((s) => ({ ...s, admission_date: e.target.value }))} />
+              </Field>
+              <Field label={t('Date of birth', 'تاريخ الميلاد')}>
+                <Input type="date" value={newStudent.date_of_birth} onChange={(e) => setNewStudent((s) => ({ ...s, date_of_birth: e.target.value }))} />
+              </Field>
+              <Field label={t('Gender', 'الجنس')}>
+                <Select
+                  value={newStudent.gender}
+                  onChange={(e) => setNewStudent((s) => ({ ...s, gender: e.target.value }))}
+                  placeholder="—"
+                  options={[{ value: 'male', label: t('Male', 'ذكر') }, { value: 'female', label: t('Female', 'أنثى') }]}
+                />
+              </Field>
+              <Field label={t('Address', 'العنوان')}>
+                <Input value={newStudent.address} onChange={(e) => setNewStudent((s) => ({ ...s, address: e.target.value }))} />
+              </Field>
+              <Field label={t('City', 'المدينة')}>
+                <Input value={newStudent.city} onChange={(e) => setNewStudent((s) => ({ ...s, city: e.target.value }))} />
+              </Field>
               <Field label={t('Guardian name', 'اسم ولي الأمر')}>
                 <Input value={newStudent.guardian_name} onChange={(e) => setNewStudent((s) => ({ ...s, guardian_name: e.target.value }))} />
               </Field>
+              <Field label={t('Relationship', 'صلة القرابة')}>
+                <Input value={newStudent.guardian_relationship} onChange={(e) => setNewStudent((s) => ({ ...s, guardian_relationship: e.target.value }))} />
+              </Field>
               <Field label={t('Guardian phone', 'هاتف ولي الأمر')}>
                 <Input value={newStudent.guardian_phone} onChange={(e) => setNewStudent((s) => ({ ...s, guardian_phone: e.target.value }))} />
+              </Field>
+              <Field label={t('Guardian e-mail', 'بريد ولي الأمر')}>
+                <Input type="email" value={newStudent.guardian_email} onChange={(e) => setNewStudent((s) => ({ ...s, guardian_email: e.target.value }))} />
+              </Field>
+              <Field label={t('Emergency contact', 'جهة اتصال الطوارئ')}>
+                <Input value={newStudent.emergency_contact} onChange={(e) => setNewStudent((s) => ({ ...s, emergency_contact: e.target.value }))} />
               </Field>
             </div>
             <div className="flex justify-end gap-2 pt-2">

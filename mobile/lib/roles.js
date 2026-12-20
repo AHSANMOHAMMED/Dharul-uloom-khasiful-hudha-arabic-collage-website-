@@ -12,17 +12,26 @@ export function staffRoles(profile, activeDutyCodes = []) {
 
 export function getCaps(profile, activeDutyCodes = []) {
   const p = profile || {};
-  const isEmployeeAccount = (p.account_type === 'tutor' || p.account_type === 'staff') && !!p.is_approved;
+  const isSuperAdmin = p.role === 'super_admin';
+  const isRoleAdmin = p.role === 'admin' || isSuperAdmin;
+  const isLibrarianRole = p.role === 'librarian' && !!p.is_approved;
+  const isEmployeeAccount =
+    ((p.account_type === 'tutor' || p.account_type === 'staff') && !!p.is_approved) ||
+    isRoleAdmin ||
+    isLibrarianRole;
   const roles = isEmployeeAccount ? staffRoles(p, activeDutyCodes) : [];
   const has = (list) => roles.some((r) => list.includes(r));
 
-  const isSuperAdmin = p.role === 'super_admin';
   const isPrincipal = isSuperAdmin || has(['principal']);
-  const isAdmin = p.role === 'admin' || isSuperAdmin || has(['admin']);
-  const isTutor = p.account_type === 'tutor' && !!p.is_approved;
-  const isLibrarian = isAdmin || p.role === 'librarian' || has(['librarian']);
+  const isVicePrincipal = has(['vice_principal']);
+  const isAdmin = isRoleAdmin || has(['admin']);
+  const isTutor = (p.account_type === 'tutor' && !!p.is_approved) || has(['tutor']);
+  const isLibrarian = isAdmin || isLibrarianRole || has(['librarian']);
+  const isTreasurer = has(['treasurer']);
   const isFinanceStaff = isAdmin || has(['treasurer', 'accountant']);
   const isFinanceViewer = isFinanceStaff || has(LEADERSHIP);
+  const isFeeStaff = isFinanceStaff || (p.account_type === 'staff' && !!p.is_approved);
+  const isExamOfficer = has(['exam_officer']);
   const isAcademicAdmin = isAdmin || has([...LEADERSHIP, 'exam_officer']);
   const isHr = isAdmin || has(['hr_manager']);
   // Mirrors is_governance_admin(): assigns duties / tasks, marks tasks done.
@@ -33,6 +42,12 @@ export function getCaps(profile, activeDutyCodes = []) {
   const isAccountant = isAdmin || has(['accountant']);
   // Mirrors is_admissions_staff().
   const isAdmissions = isAdmin || has(['admissions_officer', ...LEADERSHIP]);
+  const isWarden = has(['warden']);
+  const isCounselor = has(['counselor']);
+  const isHostelStaff = isAdmin || has(['warden', ...LEADERSHIP]);
+  const isWelfareStaff = isAdmin || has(['counselor', 'warden', ...LEADERSHIP]);
+  const isItOfficer = has(['it_officer']);
+  const isDocumentAdmin = isAdmin || has([...LEADERSHIP, 'it_officer']);
   // academic_analytics(): academic admin, admin, admissions or HR.
   const canViewAcademicAnalytics = isAcademicAdmin || isAdmissions || isHr;
   const canManageUsers = isAdmin || isPrincipal;
@@ -41,19 +56,29 @@ export function getCaps(profile, activeDutyCodes = []) {
   return {
     isSuperAdmin,
     isPrincipal,
+    isVicePrincipal,
     isAdmin,
     isEmployee: isAdmin || isEmployeeAccount,
     isTutor,
     isLibrarian,
     roles,
+    isTreasurer,
     isFinanceStaff,
     isFinanceViewer,
+    isFeeStaff,
+    isExamOfficer,
     isAcademicAdmin,
     isHr,
     isGovernance,
     canAssignTasks,
     isAccountant,
     isAdmissions,
+    isWarden,
+    isCounselor,
+    isHostelStaff,
+    isWelfareStaff,
+    isItOfficer,
+    isDocumentAdmin,
     canManageUsers,
     canViewAuditLog,
     canViewFinanceAnalytics: isFinanceViewer,
@@ -66,12 +91,20 @@ export function getCaps(profile, activeDutyCodes = []) {
   };
 }
 
+export function isFeatureOn(features, key) {
+  if (!key) return true;
+  if (!features || typeof features !== 'object') return true;
+  if (Object.prototype.hasOwnProperty.call(features, key)) return Boolean(features[key]);
+  return true;
+}
+
 // Which portal a profile lands on.
 export function homeRouteFor(profile) {
   if (!profile) return '/login';
   // Platform operator uses a dedicated console (web /platform; mobile lite screen).
   if (profile.role === 'super_admin') return '/platform';
   if (profile.role === 'admin') return '/admin';
+  if (profile.role === 'librarian') return profile.is_approved ? '/staff' : '/pending';
   const type = profile.account_type;
   if (type === 'student' || type === 'parent' || type === 'tutor' || type === 'staff') {
     if (!profile.is_approved) return '/pending';

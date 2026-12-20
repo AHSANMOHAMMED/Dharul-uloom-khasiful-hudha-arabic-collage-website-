@@ -482,11 +482,11 @@ export default function PlatformScreen() {
 
         {(controls?.organizations || []).length > 0 && (
           <Card>
-            <SectionHeader title="Acting college" />
+            <SectionHeader title="Acting college / branch" />
             {(controls?.organizations || []).map((o) => (
               <Button
                 key={o.org_id}
-                title={`${o.name_en}${orgId === o.org_id ? ' ✓' : ''}`}
+                title={`${o.parent_org_id ? '↳ ' : ''}${o.name_en}${o.parent_org_id ? ' (Branch)' : ''}${orgId === o.org_id ? ' ✓' : ''}`}
                 small
                 variant={orgId === o.org_id ? undefined : 'muted'}
                 onPress={async () => {

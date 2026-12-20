@@ -84,6 +84,7 @@ export async function updateOrganizationBranding(id, branding) {
  */
 export async function createOrgUserAccount({
   username,
+  fullName,
   email,
   password,
   accountType = 'parent',
@@ -97,7 +98,7 @@ export async function createOrgUserAccount({
     throw new Error('Supabase is not configured');
   }
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanName = String(username || '').trim();
+  const cleanName = String(username || fullName || '').trim();
   if (!cleanName) throw new Error('Full name / username is required');
   if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Valid email is required');
   if (!password || password.length < 6) throw new Error('Password must be at least 6 characters');
@@ -197,4 +198,50 @@ export async function listPrincipalAuditLogs({ table = '', action = '', from = '
     rows: rows.slice(0, limit),
     hasMore: rows.length > limit,
   };
+}
+
+/** List the caller's college and its branches (for college admin/principal or super_admin). */
+export async function listCollegeBranches(collegeId = null) {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase.rpc('college_list_branches', {
+    p_college: collegeId || null,
+  });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Create a branch under the caller's college (or p_parent for super_admin). */
+export async function createCollegeBranch({
+  nameEn,
+  nameAr = '',
+  code = '',
+  adminEmail = '',
+  maxStudents = null,
+  parentId = null,
+}) {
+  const { data, error } = await supabase.rpc('college_create_branch', {
+    p_name_en: String(nameEn || '').trim(),
+    p_name_ar: String(nameAr || '').trim() || null,
+    p_code: String(code || '').trim().toUpperCase() || null,
+    p_admin_email: String(adminEmail || '').trim().toLowerCase() || null,
+    p_max_students: maxStudents ? Number(maxStudents) : null,
+    p_parent: parentId || null,
+  });
+  if (error) throw error;
+  orgCache.clear();
+  return data;
+}
+
+/** Update a branch's name, Arabic name, status, or student cap. */
+export async function updateCollegeBranch(branchId, { nameEn = null, nameAr = null, status = null, maxStudents = null } = {}) {
+  const { data, error } = await supabase.rpc('college_update_branch', {
+    p_branch_id: branchId,
+    p_name_en: nameEn !== null ? String(nameEn).trim() : null,
+    p_name_ar: nameAr !== null ? String(nameAr).trim() : null,
+    p_status: status || null,
+    p_max_students: maxStudents ? Number(maxStudents) : null,
+  });
+  if (error) throw error;
+  orgCache.clear();
+  return data;
 }

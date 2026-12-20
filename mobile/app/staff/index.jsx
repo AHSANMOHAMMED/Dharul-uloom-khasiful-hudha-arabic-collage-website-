@@ -16,7 +16,7 @@ import { Screen, Card, Txt, Button, Row, Badge, StatusBadge, SectionHeader, List
 
 export default function StaffHome() {
   const { t } = useI18n();
-  const { user, profile, caps } = useAuth();
+  const { user, profile, caps, isFeatureEnabled } = useAuth();
   const [busy, setBusy] = useState(null);
   const resp = useResponsibilities();
 
@@ -104,53 +104,89 @@ export default function StaffHome() {
       </TileGrid>
 
       <SectionHeader title={t('home.quickLinks')} />
-      {caps.canMarkAttendance ? <ListItem icon="checkbox-outline" title={t('attendance.mark')} onPress={() => router.push('/staff/attendance')} /> : null}
-      {caps.isFinanceViewer ? (
+      {caps.canMarkAttendance && isFeatureEnabled('erp_academics') ? <ListItem icon="checkbox-outline" title={t('attendance.mark')} onPress={() => router.push('/staff/attendance')} /> : null}
+      {caps.isTutor && isFeatureEnabled('erp_academics') ? (
+        <ListItem icon="school-outline" iconColor={colors.primary} title={t('lms.title') || 'Class LMS'} onPress={() => router.push('/tutor-lms')} />
+      ) : null}
+      {caps.isFinanceViewer && isFeatureEnabled('erp_fees') ? (
         <ListItem icon="wallet-outline" iconColor={colors.primary} title={t('fin.title')} subtitle={t('fin.tileHint')} onPress={() => router.push('/finance')} />
       ) : null}
-      {caps.isFinanceViewer ? (
+      {caps.isFinanceViewer && isFeatureEnabled('erp_fees') ? (
         <ListItem icon="people-outline" iconColor={colors.gold} title="Students & Staff Arrears" subtitle="Class-wise & index-no directory + monthly ledger" onPress={() => router.push('/finance/outstanding')} />
+      ) : null}
+      {caps.isAdmissions && isFeatureEnabled('erp_crm') ? (
+        <ListItem icon="people-outline" iconColor={colors.primary} title={t('admissions.pipeline') || 'Admissions'} onPress={() => router.push('/admissions')} />
+      ) : null}
+      {caps.isHostelStaff && isFeatureEnabled('erp_hostel') ? (
+        <ListItem icon="bed-outline" iconColor={colors.primary} title={t('hostel.title') || 'Hostel'} onPress={() => router.push('/hostel')} />
+      ) : null}
+      {caps.isWelfareStaff && isFeatureEnabled('erp_welfare') ? (
+        <ListItem icon="heart-outline" iconColor={colors.primary} title={t('welfare.title') || 'Welfare'} onPress={() => router.push('/welfare')} />
+      ) : null}
+      {(caps.isAcademicAdmin || caps.isItOfficer) && isFeatureEnabled('erp_academics') ? (
+        <ListItem icon="school-outline" iconColor={colors.gold} title={t('exams.title') || 'Exams'} onPress={() => router.push('/exams')} />
+      ) : null}
+      {(caps.isAcademicAdmin || caps.isTutor) && isFeatureEnabled('erp_academics') ? (
+        <ListItem icon="ribbon-outline" iconColor={colors.gold} title={t('results.title') || 'Results'} onPress={() => router.push('/results')} />
       ) : null}
       {caps.canManageUsers ? (
         <ListItem icon="people-circle-outline" iconColor={colors.primary} title="Users & Role Management" subtitle="Verify joiners, create users & assign roles" onPress={() => router.push('/admin/users')} />
       ) : null}
-      {caps.canViewAuditLog ? (
+      {caps.canViewAuditLog && isFeatureEnabled('erp_audit') ? (
         <ListItem icon="shield-checkmark-outline" iconColor={colors.info} title="Principal Audit Log" subtitle="Role grants, user creation & fee audit trail" onPress={() => router.push('/admin/audit')} />
       ) : null}
-      {caps.canViewAnalytics ? (
+      {caps.canViewAnalytics && isFeatureEnabled('erp_analytics') ? (
         <ListItem icon="bar-chart-outline" iconColor={colors.info} title={t('analytics.title')} subtitle={t('analytics.tileHint')} onPress={() => router.push('/analytics')} />
       ) : null}
-      {caps.isFinanceStaff || profile?.account_type === 'staff' ? (
+      {caps.isFeeStaff && isFeatureEnabled('erp_fees') ? (
         <ListItem icon="cash-outline" iconColor={colors.gold} title={t('counter.title')} subtitle={t('counter.tileHint')} onPress={() => router.push('/receive-payment')} />
       ) : null}
-      <ListItem
-        icon="library-outline"
-        iconColor={colors.primary}
-        title={t('nav.library') || 'Maktaba / Library'}
-        subtitle="Shamela R2 reader & Arabic-Tamil word lookup"
-        onPress={() => router.push('/library')}
-      />
-      <ListItem
-        icon="language-outline"
-        iconColor={colors.gold}
-        title={t('dict.title') || 'Arabic-Tamil Dictionary'}
-        subtitle="Al-Mu'jam al-Waseet & Tamil meanings"
-        onPress={() => router.push('/dictionary')}
-      />
-      <ListItem
-        icon="checkbox-outline"
-        iconColor={colors.info}
-        title={t('task.boardTitle')}
-        subtitle={t('task.tileHint')}
-        right={openTasks ? <Badge label={openTasks > 99 ? '99+' : String(openTasks)} tone="danger" /> : undefined}
-        onPress={() => router.push('/tasks')}
-      />
-      <ListItem icon="flag-outline" title={t('resp.title')} subtitle={t('resp.tileHint')} onPress={() => router.push('/responsibilities')} />
-      <ListItem icon="ribbon-outline" iconColor={colors.gold} title={t('duty.title')} subtitle={t('duty.tileHint')} onPress={() => router.push('/duties')} />
-      <ListItem icon="people-outline" title={t('mashoora.title')} subtitle={t('mashoora.tileHint')} onPress={() => router.push('/mashoora')} />
-      <ListItem icon="time-outline" title={t('staff.myTimetable')} onPress={() => router.push({ pathname: '/timetable', params: { tutor: 'me' } })} />
-      <ListItem icon="calendar-outline" title={t('staff.myAttendance')} onPress={() => router.push('/my-attendance')} />
-      <ListItem icon="airplane-outline" title={t('staff.requestLeave')} onPress={() => router.push('/staff-leave')} />
+      {isFeatureEnabled('library') ? (
+        <ListItem
+          icon="library-outline"
+          iconColor={colors.primary}
+          title={t('nav.library') || 'Maktaba / Library'}
+          subtitle="Shamela R2 reader & Arabic-Tamil word lookup"
+          onPress={() => router.push('/library')}
+        />
+      ) : null}
+      {isFeatureEnabled('library') ? (
+        <ListItem
+          icon="language-outline"
+          iconColor={colors.gold}
+          title={t('dict.title') || 'Arabic-Tamil Dictionary'}
+          subtitle="Al-Mu'jam al-Waseet & Tamil meanings"
+          onPress={() => router.push('/dictionary')}
+        />
+      ) : null}
+      {isFeatureEnabled('tasks') ? (
+        <ListItem
+          icon="checkbox-outline"
+          iconColor={colors.info}
+          title={t('task.boardTitle')}
+          subtitle={t('task.tileHint')}
+          right={openTasks ? <Badge label={openTasks > 99 ? '99+' : String(openTasks)} tone="danger" /> : undefined}
+          onPress={() => router.push('/tasks')}
+        />
+      ) : null}
+      {isFeatureEnabled('duties') ? (
+        <ListItem icon="flag-outline" title={t('resp.title')} subtitle={t('resp.tileHint')} onPress={() => router.push('/responsibilities')} />
+      ) : null}
+      {isFeatureEnabled('duties') ? (
+        <ListItem icon="ribbon-outline" iconColor={colors.gold} title={t('duty.title')} subtitle={t('duty.tileHint')} onPress={() => router.push('/duties')} />
+      ) : null}
+      {caps.isGovernance && isFeatureEnabled('erp_mashoora') ? (
+        <ListItem icon="people-outline" title={t('mashoora.title')} subtitle={t('mashoora.tileHint')} onPress={() => router.push('/mashoora')} />
+      ) : null}
+      {isFeatureEnabled('erp_academics') ? (
+        <ListItem icon="time-outline" title={t('staff.myTimetable')} onPress={() => router.push({ pathname: '/timetable', params: { tutor: 'me' } })} />
+      ) : null}
+      {isFeatureEnabled('self_service') ? (
+        <ListItem icon="calendar-outline" title={t('staff.myAttendance')} onPress={() => router.push('/my-attendance')} />
+      ) : null}
+      {isFeatureEnabled('self_service') ? (
+        <ListItem icon="airplane-outline" title={t('staff.requestLeave')} onPress={() => router.push('/staff-leave')} />
+      ) : null}
 
       <SectionHeader title={t('home.announcements')} actionLabel={t('common.viewAll')} onAction={() => router.push('/announcements')} />
       {q.data && !q.data.announcements.length ? <EmptyState message={t('home.noAnnouncements')} icon="megaphone-outline" /> : null}

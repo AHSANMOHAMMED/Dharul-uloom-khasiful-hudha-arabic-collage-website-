@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
+import { useTenant } from '../../../context/TenantContext';
+import { listCollegeBranches } from '../../../lib/orgApi';
 import { AsyncView, Badge, Button, Card, ErrorNote, Field, Input, Loading, Select, Stat, StatusBadge, Table, Tabs, Textarea, useAsync, useLang } from '../ui';
 import { deleteRow, formatDate, insertRow, query, rpc, updateRow } from '../../../lib/erp/rpc';
 import { classOptions } from '../../../lib/erp/campusApi';
@@ -10,6 +12,7 @@ import { printRecord } from '../../../lib/printReport';
 import StudentFeeLedger from '../finance/StudentFeeLedger';
 
 const EMPTY = {
+  full_name: '', phone: '', index_number: '', class_number: '', branch_id: '',
   admission_no: '', admission_date: '', date_of_birth: '', gender: '', nationality: 'Sri Lankan', national_id: '',
   address: '', city: '', guardian_name: '', guardian_relationship: '', guardian_phone: '', guardian_email: '',
   emergency_contact: '', blood_group: '', medical_notes: '', previous_school: '', status: 'active', status_reason: '',
@@ -18,37 +21,68 @@ const STATUSES = ['active', 'suspended', 'graduated', 'withdrawn', 'transferred'
 
 function DetailsForm({ student, canEdit, canTransition, onSaved }) {
   const { t, lang } = useLang();
+  const auth = useAuth();
+  const { tenant } = useTenant();
+  const canAssignBranch = auth.isAdmin || auth.isPrincipal || auth.isSuperAdmin;
+  const [branches, setBranches] = useState([]);
   const [busy, run] = useAction();
   const [state, reload] = useAsync(
     () => query('student_details', (q) => q.select('*').eq('profile_id', student.id).maybeSingle()),
     [student.id]
   );
+  useEffect(() => {
+    if (!canAssignBranch) return;
+    listCollegeBranches().then((rows) => setBranches(Array.isArray(rows) ? rows : [])).catch(() => {});
+  }, [canAssignBranch, tenant?.id]);
   const [form, setForm] = useState(EMPTY);
   useEffect(() => {
+    const next = {
+      ...EMPTY,
+      full_name: student.full_name ?? '',
+      phone: student.phone ?? '',
+      index_number: student.index_number ?? '',
+      class_number: student.class_number != null ? String(student.class_number) : '',
+      branch_id: student.org_id || tenant?.id || '',
+    };
     if (state.data) {
-      const next = { ...EMPTY };
       Object.keys(EMPTY).forEach((k) => {
+        if (['full_name', 'phone', 'index_number', 'class_number', 'branch_id'].includes(k)) return;
         next[k] = state.data[k] ?? '';
       });
-      setForm(next);
-    } else if (!state.loading) setForm(EMPTY);
-  }, [state.data, state.loading]);
+    }
+    if (state.data || !state.loading) setForm(next);
+  }, [state.data, state.loading, student, tenant?.id]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const save = async (e) => {
     e.preventDefault();
     const prevStatus = state.data?.status || 'active';
     const nextStatus = form.status || 'active';
-    const row = { profile_id: student.id };
-    Object.entries(form).forEach(([k, v]) => {
-      if (k === 'status' || k === 'status_reason') return;
-      row[k] = v === '' ? null : v;
-    });
-    // Keep prior status on upsert — transitions go through the audited RPC.
-    row.status = prevStatus;
-    row.status_reason = state.data?.status_reason ?? null;
     const res = await run(
-      () => query('student_details', (q) => q.upsert(row, { onConflict: 'profile_id' }).select().single()),
+      () => rpc('upsert_student_details_admin', {
+        p_profile_id: student.id,
+        p_full_name: form.full_name.trim() || null,
+        p_phone: form.phone.trim(),
+        p_index_number: form.index_number.trim(),
+        p_class_number: form.class_number ? Number(form.class_number) : null,
+        p_branch_id: canAssignBranch && form.branch_id ? form.branch_id : null,
+        p_admission_no: form.admission_no.trim() || null,
+        p_admission_date: form.admission_date || null,
+        p_date_of_birth: form.date_of_birth || null,
+        p_gender: form.gender || null,
+        p_nationality: form.nationality.trim() || null,
+        p_national_id: form.national_id.trim() || null,
+        p_address: form.address.trim() || null,
+        p_city: form.city.trim() || null,
+        p_guardian_name: form.guardian_name.trim() || null,
+        p_guardian_relationship: form.guardian_relationship.trim() || null,
+        p_guardian_phone: form.guardian_phone.trim() || null,
+        p_guardian_email: form.guardian_email.trim() || null,
+        p_emergency_contact: form.emergency_contact.trim() || null,
+        p_blood_group: form.blood_group.trim() || null,
+        p_medical_notes: form.medical_notes.trim() || null,
+        p_previous_school: form.previous_school.trim() || null,
+      }),
       t('Student record saved', 'تم حفظ سجل الطالب')
     );
     if (!res.ok) return;
@@ -87,6 +121,25 @@ function DetailsForm({ student, canEdit, canTransition, onSaved }) {
     <form onSubmit={save} className="space-y-4">
       {!state.data && <p className="text-sm text-amber-300">{t('No student record yet — fill in and save to create it.', 'لا يوجد سجل بعد — املأ واحفظ لإنشائه.')}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {f('full_name', t('Full name', 'الاسم الكامل'))}
+        {f('phone', t('Student phone', 'هاتف الطالب'), 'tel')}
+        {f('index_number', t('Index no.', 'رقم القيد'))}
+        <Field label={t('Class (1–7)', 'الصف')}>
+          <Select value={form.class_number || ''} onChange={set('class_number')} disabled={!canEdit} options={classOptions(t)} placeholder="—" />
+        </Field>
+        {canAssignBranch && branches.length > 1 && (
+          <Field label={t('Branch / campus', 'الفرع')}>
+            <Select
+              value={form.branch_id || ''}
+              onChange={set('branch_id')}
+              disabled={!canEdit}
+              options={branches.map((b) => ({
+                value: b.org_id,
+                label: b.parent_org_id ? `↳ ${b.name_en} (${b.code})` : `${b.name_en} (${t('Main', 'الرئيسي')})`,
+              }))}
+            />
+          </Field>
+        )}
         {f('admission_no', t('Admission no.', 'رقم القبول'))}
         {f('admission_date', t('Admission date', 'تاريخ القبول'), 'date')}
         {f('date_of_birth', t('Date of birth', 'تاريخ الميلاد'), 'date')}

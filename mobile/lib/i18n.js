@@ -312,6 +312,8 @@ const en = {
   'role.warden': 'Warden',
   'role.counselor': 'Counselor',
   'role.exam_officer': 'Exam officer',
+  'role.it_officer': 'IT officer',
+  'role.tutor': 'Class tutor',
   'role.admin': 'Administrator',
   'role.super_admin': 'Platform admin',
 
@@ -1221,6 +1223,8 @@ const ar = {
   'role.warden': 'مشرف السكن',
   'role.counselor': 'المرشد',
   'role.exam_officer': 'مسؤول الامتحانات',
+  'role.it_officer': 'مسؤول تقنية المعلومات',
+  'role.tutor': 'المعلم',
   'role.admin': 'مدير النظام',
   'role.super_admin': 'مدير المنصة',
 
@@ -2112,6 +2116,8 @@ const ta = {
   "role.warden": "விடுதிக் காப்பாளர்",
   "role.counselor": "ஆலோசகர்",
   "role.exam_officer": "பரீட்சை அலுவலர்",
+  "role.it_officer": "தகவல் தொழில்நுட்ப அலுவலர்",
+  "role.tutor": "வகுப்பு ஆசிரியர்",
   "role.admin": "நிர்வாகி",
   "role.super_admin": "தள நிர்வாகி",
   "parent.children": "எனது பிள்ளைகள்",

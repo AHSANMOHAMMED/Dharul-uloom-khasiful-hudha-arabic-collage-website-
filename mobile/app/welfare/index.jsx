@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Pressable, TextInput } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { supabase, must } from '../../lib/supabase';
 import { useAsync } from '../../lib/useAsync';
 import { useAuth } from '../../lib/auth';
@@ -25,7 +25,13 @@ const inputStyle = {
 export default function WelfareList() {
   const { t } = useI18n();
   const { profile, caps } = useAuth();
-  const canWrite = caps?.isAdmin || caps?.isEmployee || profile?.role === 'super_admin';
+  if (!profile) return null;
+  if (!(caps?.isWelfareStaff || profile.role === 'super_admin')) return <Redirect href="/" />;
+  return <WelfareListInner profile={profile} caps={caps} t={t} />;
+}
+
+function WelfareListInner({ profile, caps, t }) {
+  const canWrite = caps?.isWelfareStaff || profile?.role === 'super_admin';
   const [status, setStatus] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [busy, setBusy] = useState(false);

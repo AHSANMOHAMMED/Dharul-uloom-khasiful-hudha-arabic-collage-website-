@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flattenOrgHierarchy, orgIdOf, orgMapById, splitOrgHierarchy } from '../lib/orgHierarchy'
+import { flattenOrgHierarchy, orgIdOf, orgMapById, resolveBranchScope, splitOrgHierarchy } from '../lib/orgHierarchy'
 
 const college = { org_id: 'c1', name_en: 'Main College', slug: 'main' }
 const branchB = { org_id: 'b2', name_en: 'B Branch', slug: 'main-b', parent_org_id: 'c1', parent_name: 'Main College' }
@@ -40,5 +40,23 @@ describe('orgHierarchy', () => {
     expect(map.get('c1')).toBe(college)
     expect(map.get('b1')).toBe(branchA)
     expect(map.get('t1').name_en).toBe('Table row')
+  })
+
+  it('resolves branch vs college-wide scope for multi-branch administration', () => {
+    const all = [college, branchA, branchB, secondCollege]
+    const collegeScope = resolveBranchScope(all, 'c1')
+    expect(collegeScope.isBranchScoped).toBe(false)
+    expect(collegeScope.parentCollege).toBe(college)
+    expect(collegeScope.branches.map((b) => b.org_id)).toEqual(['b1', 'b2'])
+
+    const branchScope = resolveBranchScope(all, 'b2')
+    expect(branchScope.isBranchScoped).toBe(true)
+    expect(branchScope.activeOrg).toBe(branchB)
+    expect(branchScope.parentCollege).toBe(college)
+    expect(branchScope.branches.map((b) => b.org_id)).toEqual(['b1', 'b2'])
+
+    const missing = resolveBranchScope(all, 'unknown')
+    expect(missing.activeOrg).toBeNull()
+    expect(missing.isBranchScoped).toBe(false)
   })
 })

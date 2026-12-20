@@ -21,6 +21,7 @@ const ROLES = [
   { value: 'warden', label: 'Warden' },
   { value: 'counselor', label: 'Counselor' },
   { value: 'exam_officer', label: 'Exam Officer' },
+  { value: 'it_officer', label: 'IT Officer' },
   { value: 'principal', label: 'Principal' },
   { value: 'vice_principal', label: 'Vice Principal' },
 ];

@@ -8,11 +8,11 @@ import { Button, Card, Row, Txt } from '../../components';
 
 export default function StaffMore() {
   const { t } = useI18n();
-  const { caps, profile } = useAuth();
-  const { duty, shortcuts } = staffTabsFor(profile);
-  const hats = multiHatRoles(profile);
+  const { caps, profile, dutyCodes, isFeatureEnabled } = useAuth();
+  const { duty, shortcuts } = staffTabsFor(profile, dutyCodes, isFeatureEnabled);
+  const hats = multiHatRoles(profile, dutyCodes);
   const [activeDuty, setActiveDuty] = useState(duty);
-  const dutyShortcuts = ROLE_SHORTCUTS[activeDuty] || shortcuts || [];
+  const dutyShortcuts = (ROLE_SHORTCUTS[activeDuty] || shortcuts || []).filter((s) => isFeatureEnabled(s.feature));
 
   const links = [
     ...dutyShortcuts.map((s) => ({
@@ -20,33 +20,38 @@ export default function StaffMore() {
       icon: s.icon,
       label: t(s.title) || s.title,
     })),
-    ...(caps.isFinanceViewer ? [{ href: '/finance', icon: 'wallet-outline', label: t('finance.title') || t('fin.title') }] : []),
-    ...(caps.isFinanceViewer ? [{ href: '/finance-hub', icon: 'git-network-outline', label: t('finance.hub') || 'Finance Hub' }] : []),
-    ...(caps.isFinanceStaff ? [{ href: '/receive-payment', icon: 'cash-outline', label: t('counter.title') }] : []),
-    ...(caps.isFinanceStaff ? [{ href: '/donations', icon: 'heart-circle-outline', label: t('finance.donations') || 'Donations' }] : []),
-    ...(caps.isFinanceStaff ? [{ href: '/expenses', icon: 'receipt-outline', label: t('finance.expenses') || 'Expenses' }] : []),
-    ...(caps.isFinanceViewer ? [{ href: '/cheques', icon: 'card-outline', label: t('finance.cheques') || 'Cheques' }] : []),
-    ...(caps.isAccountant ? [{ href: '/accounting', icon: 'book-outline', label: t('finance.accounting') || 'Accounting' }] : []),
-    ...(caps.isAdmissions ? [{ href: '/admissions', icon: 'people-outline', label: t('admissions.pipeline') || 'Admissions' }] : []),
-    ...(caps.isHr ? [{ href: '/staff/hr', icon: 'briefcase-outline', label: t('tabs.hr') }] : []),
-    ...(caps.isTutor ? [{ href: '/tutor-lms', icon: 'school-outline', label: t('lms.title') || 'Class LMS' }] : []),
-    { href: '/hostel', icon: 'bed-outline', label: t('hostel.title') || 'Hostel' },
-    { href: '/discipline', icon: 'shield-outline', label: t('discipline.title') || 'Discipline' },
-    { href: '/welfare', icon: 'heart-outline', label: t('welfare.title') || 'Welfare' },
-    { href: '/exams', icon: 'school-outline', label: t('exams.title') || 'Exams' },
-    { href: '/library', icon: 'library-outline', label: t('nav.library') || 'Library' },
-    ...(caps.canViewAnalytics ? [{ href: '/analytics', icon: 'bar-chart-outline', label: t('analytics.title') }] : []),
-    { href: '/responsibilities', icon: 'flag-outline', label: t('resp.title') },
-    { href: '/tasks', icon: 'checkbox-outline', label: t('task.boardTitle') },
-    { href: '/duties', icon: 'ribbon-outline', label: t('duty.title') },
-    { href: '/mashoora', icon: 'people-outline', label: t('mashoora.title') },
-    { href: '/timetable?tutor=me', icon: 'time-outline', label: t('staff.myTimetable') },
-    { href: '/my-attendance', icon: 'calendar-outline', label: t('staff.myAttendance') },
-    { href: '/staff-leave', icon: 'airplane-outline', label: t('staff.requestLeave') },
-    { href: '/payslips', icon: 'cash-outline', label: t('staff.payslips') },
-    { href: '/dictionary', icon: 'language-outline', label: t('dict.title') },
+    ...(caps.isFinanceViewer && isFeatureEnabled('erp_fees') ? [{ href: '/finance', icon: 'wallet-outline', label: t('finance.title') || t('fin.title') }] : []),
+    ...(caps.isFinanceViewer && isFeatureEnabled('erp_finance_hub') ? [{ href: '/finance-hub', icon: 'git-network-outline', label: t('finance.hub') || 'Finance Hub' }] : []),
+    ...(caps.isFinanceViewer && isFeatureEnabled('erp_fees') ? [{ href: '/finance/outstanding', icon: 'alert-circle-outline', label: t('finance.outstanding') || 'Outstanding' }] : []),
+    ...(caps.isFeeStaff && isFeatureEnabled('erp_fees') ? [{ href: '/receive-payment', icon: 'cash-outline', label: t('counter.title') }] : []),
+    ...(caps.isFinanceStaff && isFeatureEnabled('erp_donations') ? [{ href: '/donations', icon: 'heart-circle-outline', label: t('finance.donations') || 'Donations' }] : []),
+    ...(caps.isFinanceStaff && isFeatureEnabled('erp_expenses') ? [{ href: '/expenses', icon: 'receipt-outline', label: t('finance.expenses') || 'Expenses' }] : []),
+    ...(caps.isFinanceViewer && isFeatureEnabled('erp_cheques') ? [{ href: '/cheques', icon: 'card-outline', label: t('finance.cheques') || 'Cheques' }] : []),
+    ...(caps.isAccountant && isFeatureEnabled('erp_accounting') ? [{ href: '/accounting', icon: 'book-outline', label: t('finance.accounting') || 'Accounting' }] : []),
+    ...(caps.isAdmissions && isFeatureEnabled('erp_crm') ? [{ href: '/admissions', icon: 'people-outline', label: t('admissions.pipeline') || 'Admissions' }] : []),
+    ...(caps.isHr && isFeatureEnabled('self_service') ? [{ href: '/staff/hr', icon: 'briefcase-outline', label: t('tabs.hr') }] : []),
+    ...(caps.isTutor && isFeatureEnabled('erp_academics') ? [{ href: '/tutor-lms', icon: 'school-outline', label: t('lms.title') || 'Class LMS' }] : []),
+    ...(caps.isHostelStaff && isFeatureEnabled('erp_hostel') ? [{ href: '/hostel', icon: 'bed-outline', label: t('hostel.title') || 'Hostel' }] : []),
+    ...(caps.isWelfareStaff && isFeatureEnabled('erp_welfare') ? [{ href: '/discipline', icon: 'shield-outline', label: t('discipline.title') || 'Discipline' }] : []),
+    ...(caps.isWelfareStaff && isFeatureEnabled('erp_welfare') ? [{ href: '/welfare', icon: 'heart-outline', label: t('welfare.title') || 'Welfare' }] : []),
+    ...((caps.isAcademicAdmin || caps.isTutor || caps.isItOfficer) && isFeatureEnabled('erp_academics') ? [{ href: '/exams', icon: 'school-outline', label: t('exams.title') || 'Exams' }] : []),
+    ...((caps.isAcademicAdmin || caps.isTutor) && isFeatureEnabled('erp_academics') ? [{ href: '/results', icon: 'ribbon-outline', label: t('results.title') || 'Results' }] : []),
+    ...(caps.canManageUsers ? [{ href: '/admin/users', icon: 'people-circle-outline', label: 'Users & Role Management' }] : []),
+    ...(caps.canViewAuditLog && isFeatureEnabled('erp_audit') ? [{ href: '/admin/audit', icon: 'shield-checkmark-outline', label: 'Principal Audit Log' }] : []),
+    ...(caps.isAdmin ? [{ href: '/admin/features', icon: 'options-outline', label: 'Role Feature Toggles & SMS Mask' }] : []),
+    ...(isFeatureEnabled('library') ? [{ href: '/library', icon: 'library-outline', label: t('nav.library') || 'Library' }] : []),
+    ...(caps.canViewAnalytics && isFeatureEnabled('erp_analytics') ? [{ href: '/analytics', icon: 'bar-chart-outline', label: t('analytics.title') }] : []),
+    ...(isFeatureEnabled('duties') ? [{ href: '/responsibilities', icon: 'flag-outline', label: t('resp.title') }] : []),
+    ...(isFeatureEnabled('tasks') ? [{ href: '/tasks', icon: 'checkbox-outline', label: t('task.boardTitle') }] : []),
+    ...(isFeatureEnabled('duties') ? [{ href: '/duties', icon: 'ribbon-outline', label: t('duty.title') }] : []),
+    ...(caps.isGovernance && isFeatureEnabled('erp_mashoora') ? [{ href: '/mashoora', icon: 'people-outline', label: t('mashoora.title') }] : []),
+    ...(isFeatureEnabled('erp_academics') ? [{ href: '/timetable?tutor=me', icon: 'time-outline', label: t('staff.myTimetable') }] : []),
+    ...(isFeatureEnabled('self_service') ? [{ href: '/my-attendance', icon: 'calendar-outline', label: t('staff.myAttendance') }] : []),
+    ...(isFeatureEnabled('self_service') ? [{ href: '/staff-leave', icon: 'airplane-outline', label: t('staff.requestLeave') }] : []),
+    ...(isFeatureEnabled('self_service') ? [{ href: '/payslips', icon: 'cash-outline', label: t('staff.payslips') }] : []),
+    ...(isFeatureEnabled('library') ? [{ href: '/dictionary', icon: 'language-outline', label: t('dict.title') }] : []),
     { href: '/announcements', icon: 'megaphone-outline', label: t('home.announcements') },
-    { href: '/messages', icon: 'chatbubbles-outline', label: t('chat.title') },
+    ...(isFeatureEnabled('messaging') ? [{ href: '/messages', icon: 'chatbubbles-outline', label: t('chat.title') }] : []),
     { href: '/notifications', icon: 'notifications-outline', label: t('notif.title') },
   ];
 

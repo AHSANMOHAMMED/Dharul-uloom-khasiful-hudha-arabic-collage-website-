@@ -6,6 +6,7 @@ import { useFeatures } from '../../context/FeatureFlagsContext';
 import { useTenant } from '../../context/TenantContext';
 import { Loading, useLang } from '../../components/erp/ui';
 import PageNavBar from '../../components/PageNavBar';
+import { BranchSwitcherBar } from '../../components/BranchScopePanel';
 import Icon from '../../components/Icon';
 import { portalHomeFor } from '../../lib/useHistoryNav';
 import { fetchActingOrg, setActingOrg } from '../../lib/erp/governanceApi';
@@ -345,6 +346,7 @@ export default function ErpWorkspace() {
             ]}
           />
           {auth.isSuperAdmin && <ActingOrgBanner userId={auth.user?.id} />}
+          {!auth.isSuperAdmin && <BranchSwitcherBar className="mb-4" />}
           {!auth.isSuperAdmin && workspaceLabel && (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-xs">
               <Icon name="apartment" className="text-[16px] text-[#0B3B2E]" />
@@ -358,7 +360,7 @@ export default function ErpWorkspace() {
             </div>
           )}
           <Suspense fallback={<Loading />}>
-            <ActiveModule key={active.id} />
+            <ActiveModule key={`${active.id}:${tenant?.id || 'default'}`} />
           </Suspense>
         </main>
       </div>

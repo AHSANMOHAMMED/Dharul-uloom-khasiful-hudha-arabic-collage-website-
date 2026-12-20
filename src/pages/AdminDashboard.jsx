@@ -29,6 +29,7 @@ import { ROLE_BADGE, getTenantBadgeStyle } from '../lib/roleTheme';
 import { smsEncodingInfo } from '../lib/smsCost';
 import RoleFeaturesPanel from '../components/admin/RoleFeaturesPanel';
 import UserRolesPanel from '../components/admin/UserRolesPanel';
+import { BranchManagementSection, BranchSwitcherBar } from '../components/BranchScopePanel';
 
 // Full ERP modules — overview tiles open these (not mini previews).
 const ErpDashboard = lazy(() => import('../components/erp/campus/ErpDashboard'));
@@ -533,6 +534,8 @@ const AdminDashboard = () => {
         {/* Retain element anchor for E2E watermark assertion */}
         <div id="admin-khatam" className="hidden" aria-hidden="true"></div>
 
+        <BranchSwitcherBar />
+
         {/* Welcome Executive Header — only on overview */}
         {activeTab === 'overview' && (
           <OverviewBanner
@@ -656,14 +659,14 @@ const AdminDashboard = () => {
 
         {/* Overview = live ERP dashboard. Tile clicks open the full module tab (not a preview). */}
         {activeTab === 'overview' && (
-          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-[0_2px_8px_-2px_rgba(11,59,46,0.05)]">
+          <div key={tenant?.id || 'overview'} className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-[0_2px_8px_-2px_rgba(11,59,46,0.05)]">
             <ErpPane><ErpDashboard /></ErpPane>
           </div>
         )}
 
         {/* Full feature panels — replace overview when a tab is selected */}
         {activeTab !== 'overview' && (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-[0_2px_8px_-2px_rgba(11,59,46,0.05)] min-h-[480px]">
+        <div key={tenant?.id || activeTab} className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-[0_2px_8px_-2px_rgba(11,59,46,0.05)] min-h-[480px]">
 
           {activeTab === 'mashoora' && <ErpPane><MashooraPanel /></ErpPane>}
           {activeTab === 'tasks' && <ErpPane><TaskBoard /></ErpPane>}
@@ -693,7 +696,12 @@ const AdminDashboard = () => {
           {activeTab === 'imports' && <ImportJobsPanel />}
           {activeTab === 'bulk_import' && <ErpPane><ImportPanel /></ErpPane>}
           {activeTab === 'role_features' && <RoleFeaturesPanel />}
-          {activeTab === 'org' && <OrgAdminPanel />}
+          {activeTab === 'org' && (
+            <div className="space-y-6">
+              <BranchManagementSection />
+              <OrgAdminPanel />
+            </div>
+          )}
 
           {/* Tab 1: Admissions Review */}
           {activeTab === 'admissions' && (

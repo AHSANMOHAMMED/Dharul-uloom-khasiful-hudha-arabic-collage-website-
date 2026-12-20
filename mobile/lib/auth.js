@@ -1,6 +1,6 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, isConfigured } from './supabase';
-import { getCaps } from './roles';
+import { getCaps, isFeatureOn } from './roles';
 import { unregisterPush } from './push';
 
 const PROFILE_COLUMNS =
@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [dutyCodes, setDutyCodes] = useState([]);
+  const [features, setFeatures] = useState({});
   const [loading, setLoading] = useState(isConfigured);
   const [profileError, setProfileError] = useState(null);
   const profileIdRef = useRef(null);
@@ -43,6 +44,13 @@ export function AuthProvider({ children }) {
       setDutyCodes((dutyRows || []).map((d) => d.duty?.code).filter(Boolean));
     } else {
       setDutyCodes([]);
+    }
+    try {
+      const { data: featData, error: featErr } = await supabase.rpc('my_features');
+      if (!featErr && featData && typeof featData === 'object') setFeatures(featData);
+      else setFeatures({});
+    } catch {
+      setFeatures({});
     }
     return data || null;
   }, []);
@@ -81,6 +89,8 @@ export function AuthProvider({ children }) {
         profileChannel = null;
         setAal({ currentLevel: 'aal1', nextLevel: 'aal1' });
         setProfile(null);
+        setDutyCodes([]);
+        setFeatures({});
         profileIdRef.current = null;
         return;
       }
@@ -117,6 +127,9 @@ export function AuthProvider({ children }) {
       profile,
       profileError,
       loading,
+      dutyCodes,
+      features,
+      isFeatureEnabled: (key) => isFeatureOn(features, key),
       caps: getCaps(profile, dutyCodes),
       aal,
       mfaPending: Boolean(session) && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2',
@@ -136,10 +149,12 @@ export function AuthProvider({ children }) {
           await supabase.auth.signOut({ scope: 'local' });
         }
         setProfile(null);
+        setDutyCodes([]);
+        setFeatures({});
         setSession(null);
       },
     }),
-    [session, profile, profileError, loading, loadProfile, aal, loadAal, dutyCodes],
+    [session, profile, profileError, loading, loadProfile, aal, loadAal, dutyCodes, features],
   );
 
   return createElement(AuthContext.Provider, { value }, children);
