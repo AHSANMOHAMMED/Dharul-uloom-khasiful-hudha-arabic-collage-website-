@@ -548,9 +548,19 @@ const AdminDashboard = () => {
             hint_ar="اضغط أي مؤشر لفتح الوحدة كاملة."
             erpLink
             actions={
-              <span className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
-                {tx('العام الأكاديمي: ٢٠٢٦', 'Academic Year: 2026')}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openTab('branches')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#11694A] hover:bg-[#0B3B2E] px-3 py-2 rounded-xl shadow-xs transition-colors"
+                >
+                  <Icon name="apartment" className="text-[16px]" />
+                  <span>{tx('الفروع وإنشاء فرع', 'Branches & Create')}</span>
+                </button>
+                <span className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
+                  {tx('العام الأكاديمي: ٢٠٢٦', 'Academic Year: 2026')}
+                </span>
+              </div>
             }
           />
         )}
