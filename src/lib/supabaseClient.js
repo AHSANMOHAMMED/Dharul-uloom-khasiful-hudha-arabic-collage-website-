@@ -24,10 +24,10 @@ if (!isSupabaseConfigured && import.meta.env.DEV) {
   );
 }
 
-// Every API call is bounded: a request that has not answered within 10 s is
+// Every API call is bounded: a request that has not answered within 20 s is
 // aborted so the UI can show an error instead of hanging. Realtime (websocket)
 // and storage uploads are not affected.
-export const REQUEST_TIMEOUT_MS = 9_000;
+export const REQUEST_TIMEOUT_MS = 20_000;
 export function fetchWithTimeout(input, init = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
   if (typeof AbortController === 'undefined') return fetch(input, init);
 
@@ -44,7 +44,7 @@ export function fetchWithTimeout(input, init = {}, timeoutMs = REQUEST_TIMEOUT_M
     callerSignal?.removeEventListener('abort', abortFromCaller);
   };
   const timer = setTimeout(() => {
-    const timeout = new Error('Request exceeded the 9 second API response budget');
+    const timeout = new Error('Request exceeded the 20 second API response budget');
     timeout.name = 'TimeoutError';
     controller.abort(timeout);
   }, timeoutMs);

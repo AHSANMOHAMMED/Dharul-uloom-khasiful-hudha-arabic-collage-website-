@@ -312,10 +312,14 @@ export const AuthProvider = ({ children }) => {
     mfaSetupNeeded: Boolean(user) && mfa.required && !mfa.hasFactor,
     refreshUser: async () => {
       if (!isSupabaseConfigured) return;
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      const [u, m] = await Promise.all([buildUser(authUser ?? null), loadMfa(authUser ?? null)]);
-      setUser(u);
-      setMfa(m);
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const [u, m] = await Promise.all([buildUser(authUser ?? null), loadMfa(authUser ?? null)]);
+        setUser(u);
+        setMfa(m);
+      } catch (err) {
+        console.warn('[auth] refreshUser failed', err);
+      }
     },
   };
 

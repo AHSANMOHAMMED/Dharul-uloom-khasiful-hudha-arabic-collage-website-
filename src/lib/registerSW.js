@@ -97,7 +97,8 @@ export async function subscribeToPush(vapidPublicKey) {
     try {
       const { supabase, isSupabaseConfigured } = await import('./supabaseClient.js');
       if (isSupabaseConfigured && supabase) {
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user ?? null;
         const json = subscription.toJSON();
         if (user && json?.keys?.p256dh && json?.keys?.auth) {
           await supabase.from('push_subscriptions').upsert({
