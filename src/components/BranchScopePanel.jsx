@@ -378,7 +378,7 @@ export function BranchManagementSection() {
                     )}
                     {row.sms_sender_id && (
                       <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-800">
-                        SMS: {row.sms_sender_id}
+                        {tx('مرسل SMS:', 'SMS:')} {row.sms_sender_id}
                       </span>
                     )}
                   </div>
