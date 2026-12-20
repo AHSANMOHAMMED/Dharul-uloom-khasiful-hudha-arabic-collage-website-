@@ -90,7 +90,7 @@ begin
       v_effective := v_caller.org_id;
     else
       select * into v_target from public.organizations where id = p_org;
-      if not found or v_target.parent_org_id <> v_caller.org_id then
+      if not found or v_target.parent_org_id is distinct from v_caller.org_id then
         raise exception 'You can only switch to branches of your own college' using errcode = '42501';
       end if;
       update public.profiles set acting_org_id = p_org where id = auth.uid();
@@ -356,7 +356,7 @@ begin
     raise exception 'Branch not found' using errcode = '22023';
   end if;
 
-  if not public.is_super_admin() and v_branch.parent_org_id <> v_caller.org_id then
+  if not public.is_super_admin() and v_branch.parent_org_id is distinct from v_caller.org_id then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -555,7 +555,8 @@ begin
     if not public.is_super_admin() then
       select parent_org_id into v_caller_home_parent from public.organizations where id = v_caller.org_id;
       select parent_org_id into v_target_parent from public.organizations where id = p_branch_id;
-      if v_caller_home_parent is not null or not (p_branch_id = v_caller.org_id or v_target_parent = v_caller.org_id) then
+      if v_caller_home_parent is not null
+         or (p_branch_id is distinct from v_caller.org_id and v_target_parent is distinct from v_caller.org_id) then
         raise exception 'Target branch must belong to your college' using errcode = '42501';
       end if;
     elsif not exists (select 1 from public.organizations where id = p_branch_id) then
