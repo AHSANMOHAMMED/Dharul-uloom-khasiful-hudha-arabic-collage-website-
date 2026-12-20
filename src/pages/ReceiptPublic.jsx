@@ -5,6 +5,7 @@ import { rpc, query } from '../lib/erp/rpc';
 import { useAuth } from '../context/AuthContext';
 import { tx } from '../lib/tx';
 import { printReceipt, receiptPdfUrl } from '../lib/receiptPrint';
+import { shareReceiptViaWhatsapp } from '../components/erp/finance/receiptActions';
 import { printSlip } from '../lib/slip/slipRender';
 import { feeReceiptSlip } from '../lib/slip/slipModels';
 import ReceiptSlip from '../components/ReceiptSlip';
@@ -96,6 +97,14 @@ export default function ReceiptPublic() {
               >
                 <Icon name="print" className="text-[16px]" />
                 <span>{tx('طباعة', 'Print')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => shareReceiptViaWhatsapp(r)}
+                className="rounded-[10px] border border-emerald-600/40 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5"
+              >
+                <Icon name="share" className="text-[16px]" />
+                <span>{tx('مشاركة عبر واتساب', 'Share via WhatsApp')}</span>
               </button>
               <button
                 type="button"

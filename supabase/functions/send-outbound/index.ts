@@ -21,6 +21,7 @@ import { callerIsEmployee } from '../_shared/authz.ts';
 import { base64, buildReceiptPdf } from '../_shared/receiptPdf.ts';
 import { isDialable, normalizeLkPhone } from '../_shared/phone.ts';
 import { corsHeadersFor, getRequestId, jsonResponse, logJson } from '../_shared/http.ts';
+import { resolveSmsSenderMasks, type OrgSenderRecord } from '../_shared/smsSender.ts';
 
 type Result = { ok: boolean; id?: string; error?: string; skipped?: boolean; blocked?: boolean; staleToken?: boolean };
 type OutboxRow = {
@@ -256,11 +257,32 @@ Deno.serve(async (req) => {
   const senders: Record<string, string> = {};
   const quietByOrg: Record<string, { start_hour: number; end_hour: number; tz: string } | null> = {};
   if (orgIds.length) {
-    const { data: orgs } = await admin.from('organizations').select('id, code, timezone, settings').in('id', orgIds);
-    // Only an approved mask: the org code is not a registered sender ID (it
-    // made Twilio ignore TWILIO_FROM_NUMBER and Notify.lk/Text.lk reject it).
+    const { data: orgs } = await admin
+      .from('organizations')
+      .select('id, code, timezone, settings, parent_org_id')
+      .in('id', orgIds);
+    const missingParentIds = [...new Set(
+      (orgs || [])
+        .map((o) => o.parent_org_id as string | null)
+        .filter((pid): pid is string => typeof pid === 'string' && pid.length > 0 && !orgIds.includes(pid)),
+    )];
+    let parentOrgs: OrgSenderRecord[] = [];
+    if (missingParentIds.length) {
+      const { data: parents } = await admin
+        .from('organizations')
+        .select('id, parent_org_id, settings')
+        .in('id', missingParentIds);
+      parentOrgs = (parents || []) as OrgSenderRecord[];
+    }
+    Object.assign(
+      senders,
+      resolveSmsSenderMasks(
+        (orgs || []) as OrgSenderRecord[],
+        parentOrgs,
+        Deno.env.get('SMS_SENDER_ID') || '',
+      ),
+    );
     for (const o of orgs || []) {
-      senders[o.id] = o.settings?.sms_sender_id || Deno.env.get('SMS_SENDER_ID') || '';
       const qh = o.settings?.quiet_hours;
       quietByOrg[o.id] = qh && typeof qh.start_hour === 'number' && typeof qh.end_hour === 'number'
         ? {

@@ -1,4 +1,5 @@
 import { amountInWords, colomboDateTime, methodLabel, money, monthLabel, receiptPublicUrl } from './receiptPrint';
+import { printHtmlDocument } from './printHtml';
 
 /**
  * Dot-matrix receipts (Epson LQ-310 and other ESC/P 24-pin printers).
@@ -225,16 +226,5 @@ export function dotMatrixHtml(r) {
 
 export function printReceiptDotMatrix(r) {
   if (!r) return;
-  const win = window.open('', '_blank', 'width=720,height=900');
-  if (!win) return;
-  win.document.write(dotMatrixHtml(r));
-  win.document.close();
-  win.focus();
-  setTimeout(() => {
-    try {
-      win.print();
-    } catch {
-      /* the Print button remains */
-    }
-  }, 300);
+  printHtmlDocument(dotMatrixHtml(r), { delayMs: 300 });
 }

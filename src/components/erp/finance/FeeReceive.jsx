@@ -12,11 +12,10 @@ import {
   buildFeeReceiptWhatsappPayload,
   smsPayloadStats,
   smsShareUrl,
-  whatsappFeeReceiptUrl,
 } from '../../../lib/smsPayload';
 import {
   allocateOldestFirst, buildSplitAllocations, copyReceiptLink, copyReceiptPdfLink, distributeSplitAcrossMonths,
-  downloadPrn, openReceiptPdf, printReceiptById, printWithPrinter,
+  downloadPrn, openReceiptPdf, printReceiptById, printWithPrinter, shareReceiptByIdViaWhatsapp, shareReceiptViaWhatsapp,
 } from './receiptActions';
 import { ConfirmModal, Num, StudentPicker } from './shared';
 import { SlipPrinterButton } from './SlipPrinter';
@@ -172,15 +171,16 @@ function ReceiptSuccess({ receipt, org, onAnother }) {
     receipt.student?.guardian_name || receipt.student?.parents?.[0] || receipt.payer_name || '—';
   const defaultPhone = receipt.student?.guardian_phone || receipt.student?.phone || '';
   const pdfDownloadUrl = receiptPdfUrl(receipt.public_token, { download: true });
-  const smsText = buildFeeReceiptSmsPayload({ receipt });
-  const waText = buildFeeReceiptWhatsappPayload({ receipt });
+  const orgDisplayName = org?.name_en || org?.short_name || receipt.organization?.name_en || receipt.organization?.short_name;
+  const smsText = buildFeeReceiptSmsPayload({ receipt, orgName: org?.short_name || org?.name_en });
+  const waText = buildFeeReceiptWhatsappPayload({ receipt, orgName: orgDisplayName });
   const senderMask = org?.settings?.sms_sender_id || receipt.organization?.sms_sender_id || '';
 
   const [promptOpen, setPromptOpen] = useState(true);
   const [phone, setPhone] = useState(defaultPhone);
   const [smsBody, setSmsBody] = useState(smsText);
   const [smsBusy, setSmsBusy] = useState(false);
-  const [actionsDone, setActionsDone] = useState({ print: null, whatsapp: false, sms: false });
+  const [actionsDone, setActionsDone] = useState({ print: null, whatsapp: false, sms: Boolean(receipt.autoSmsFlushed) });
   const smsStats = smsPayloadStats(smsBody);
 
   const handlePrint = () => {
@@ -193,8 +193,7 @@ function ReceiptSuccess({ receipt, org, onAnother }) {
   };
 
   const handleWhatsApp = () => {
-    const url = whatsappFeeReceiptUrl(phone, waText);
-    window.open(url, '_blank', 'noopener,noreferrer');
+    shareReceiptViaWhatsapp(receipt, { phone, orgName: orgDisplayName });
     setActionsDone((a) => ({ ...a, whatsapp: true }));
   };
 
@@ -577,8 +576,12 @@ function PaymentPanel({ studentId, arrears, allFees, onReceived }) {
     setConfirming(false);
     if (res && typeof res === 'object') {
       if (res.duplicate) toast.info(t('This payment was already recorded — showing the existing receipt.', 'تم تسجيل هذه الدفعة مسبقًا — يُعرض الإيصال الموجود.'));
-      else toast.success(t('Payment received', 'تم استلام الدفعة'));
-      onReceived({ ...res, payer_name: res.payer_name ?? payer });
+      else {
+        toast.success(t('Payment received', 'تم استلام الدفعة'));
+        // Flush the queued confirmation SMS/WhatsApp notification immediately on payment confirmation.
+        void flushOutbound(20);
+      }
+      onReceived({ ...res, payer_name: res.payer_name ?? payer, autoSmsFlushed: !res.duplicate });
     }
   };
 
@@ -925,6 +928,9 @@ function RecentReceipts({ refreshKey }) {
                   <div className="flex gap-1 justify-end flex-wrap">
                     <Button size="sm" variant="ghost" onClick={() => printReceiptById(r.id, r)}>
                       {t('Print', 'طباعة')}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => shareReceiptByIdViaWhatsapp(r.id, r)}>
+                      {t('WhatsApp', 'واتساب')}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => openReceiptPdf(r.public_token)}>
                       {t('PDF', 'PDF')}

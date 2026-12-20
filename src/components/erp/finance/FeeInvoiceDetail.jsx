@@ -7,9 +7,9 @@ import { PAYMENT_METHODS, labelOf, num, runAction, useOrg } from '../../../lib/e
 import { ConfirmModal, Num } from './shared';
 import FeeChargeForm from './FeeChargeForm';
 import { printFeeInvoice } from './feePrint';
-import { openReceiptPdf, printReceiptById } from './receiptActions';
+import { openReceiptPdf, printReceiptById, printWithPrinter, shareReceiptByIdViaWhatsapp, shareReceiptViaWhatsapp } from './receiptActions';
 import { flushOutbound } from '../../../lib/notifyApi';
-import { editFeeInvoice } from '../../../lib/paymentsApi';
+import { editFeeInvoice, sendFeeReceiptSms } from '../../../lib/paymentsApi';
 
 const MANUAL_METHODS = ['cash', 'bank_transfer', 'cheque', 'online', 'other'];
 
@@ -159,6 +159,9 @@ export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChange
   const [mode, setMode] = useState(null); // 'pay' | 'edit' | 'charge' | 'waive' | 'cancel'
   const [reversing, setReversing] = useState(null);
   const [waiveAmount, setWaiveAmount] = useState('');
+  const [lastReceipt, setLastReceipt] = useState(null);
+  const [smsBusy, setSmsBusy] = useState(false);
+  const [smsResent, setSmsResent] = useState(false);
 
   const [state, reload] = useAsync(async () => {
     const [invoice, lines, payments] = await Promise.all([
@@ -267,6 +270,15 @@ export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChange
                           >
                             {t('Print', 'طباعة')}
                           </Button>
+                          {p.receipt_id && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => shareReceiptByIdViaWhatsapp(p.receipt_id, p.fee_receipts || {}, { orgName: org?.name_en || org?.short_name })}
+                            >
+                              {t('WhatsApp', 'واتساب')}
+                            </Button>
+                          )}
                           {p.fee_receipts?.public_token && (
                             <Button size="sm" variant="ghost" onClick={() => openReceiptPdf(p.fee_receipts.public_token)}>
                               {t('PDF', 'PDF')}
@@ -331,14 +343,91 @@ export default function FeeInvoiceDetail({ invoiceId, student, onClose, onChange
                 )}
               </div>
 
+              {lastReceipt && (
+                <div className="rounded-xl border border-emerald-700/60 bg-emerald-950/30 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-emerald-300">
+                      {t('Payment confirmed', 'تم تأكيد الدفعة')} · {lastReceipt.receipt_no}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="green">{smsResent ? t('SMS Resent', 'أُعيد إرسال SMS') : t('SMS Dispatched', 'تم إرسال SMS')}</Badge>
+                      <Button size="sm" variant="ghost" onClick={() => setLastReceipt(null)}>
+                        {t('Dismiss', 'إغلاق')}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        lastReceipt.allocations
+                          ? printWithPrinter(lastReceipt)
+                          : printReceiptById(lastReceipt.id, { receipt_no: lastReceipt.receipt_no })
+                      }
+                    >
+                      {t('Print Receipt', 'طباعة الإيصال')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        lastReceipt.allocations
+                          ? shareReceiptViaWhatsapp(lastReceipt, { orgName: org?.name_en || org?.short_name })
+                          : shareReceiptByIdViaWhatsapp(lastReceipt.id, {}, { orgName: org?.name_en || org?.short_name })
+                      }
+                    >
+                      {t('Share via WhatsApp', 'مشاركة عبر واتساب')}
+                    </Button>
+                    {lastReceipt.public_token && (
+                      <Button size="sm" variant="secondary" onClick={() => openReceiptPdf(lastReceipt.public_token, { download: true })}>
+                        {t('Download PDF', 'تنزيل PDF')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={smsBusy}
+                      onClick={async () => {
+                        setSmsBusy(true);
+                        const ok = await runAction(
+                          () => sendFeeReceiptSms({ receiptId: lastReceipt.id }),
+                          t('Confirmation SMS sent', 'تم إرسال رسالة التأكيد'),
+                        );
+                        if (ok) {
+                          await flushOutbound(20);
+                          setSmsResent(true);
+                        }
+                        setSmsBusy(false);
+                      }}
+                    >
+                      {smsBusy ? t('Sending…', 'جارٍ الإرسال…') : t('Resend SMS', 'إعادة إرسال SMS')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {mode === 'pay' && (
                 <PaymentForm
                   invoice={invoice}
                   onCancel={() => setMode(null)}
-                  onDone={(res) => {
+                  onDone={async (res) => {
                     toast.success(t(`Receipt ${res.receipt_no} recorded`, `تم تسجيل الإيصال ${res.receipt_no}`));
-                    if (res.receipt_id) void printReceiptById(res.receipt_id, { receipt_no: res.receipt_no });
+                    setSmsResent(false);
                     refresh();
+                    if (res.receipt_id) {
+                      const full = await printReceiptById(res.receipt_id, { receipt_no: res.receipt_no });
+                      setLastReceipt(
+                        full || {
+                          id: res.receipt_id,
+                          receipt_no: res.receipt_no,
+                          amount: res.paid_amount,
+                          arrears_after: res.balance,
+                          public_token: res.public_token,
+                          student,
+                          organization: org,
+                        },
+                      );
+                    }
                   }}
                 />
               )}

@@ -3,6 +3,7 @@ import { tx } from '../../../lib/tx';
 import { rpc } from '../../../lib/erp/rpc';
 import { num, runAction } from '../../../lib/erp/financeApi';
 import { printReceipt, receiptPdfUrl, receiptPublicUrl } from '../../../lib/receiptPrint';
+import { buildFeeReceiptWhatsappPayload, whatsappFeeReceiptUrl } from '../../../lib/smsPayload';
 import { getSlipSettings } from '../../../lib/slip/slipSettings';
 import { printSlip } from '../../../lib/slip/slipRender';
 import { feeReceiptSlip } from '../../../lib/slip/slipModels';
@@ -157,7 +158,46 @@ export async function copyReceiptLink(token, t) {
  */
 export async function printReceiptById(id, extra = {}, opts = {}) {
   const res = await runAction(() => rpc('fee_receipt_details', { p_receipt: id }));
-  if (res && typeof res === 'object') printWithPrinter({ ...res, payer_name: res.payer_name ?? extra.payer_name ?? null }, opts.printer, opts);
+  if (res && typeof res === 'object') {
+    const merged = { ...res, payer_name: res.payer_name ?? extra.payer_name ?? null };
+    printWithPrinter(merged, opts.printer, opts);
+    return merged;
+  }
+  return null;
+}
+
+/**
+ * Open WhatsApp with a prefilled fee payment receipt message (receipt number,
+ * student/branch name, amount, remaining balance, and PDF/view link).
+ */
+export function shareReceiptViaWhatsapp(receipt, { phone, orgName, popup } = {}) {
+  if (!receipt) return null;
+  const text = buildFeeReceiptWhatsappPayload({ receipt, orgName });
+  const targetPhone = phone ?? receipt.student?.guardian_phone ?? receipt.student?.phone ?? '';
+  const url = whatsappFeeReceiptUrl(targetPhone, text);
+  if (popup && !popup.closed) {
+    popup.opener = null;
+    popup.location.href = url;
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+  return { url, text, phone: targetPhone };
+}
+
+/**
+ * Load full receipt JSON (fee_receipt_details) and open WhatsApp share.
+ * Pre-opens a blank window synchronously to avoid pop-up blockers after async RPC.
+ */
+export async function shareReceiptByIdViaWhatsapp(id, extra = {}, opts = {}) {
+  if (!id) return null;
+  const popup = typeof window !== 'undefined' ? window.open('', '_blank') : null;
+  const res = await runAction(() => rpc('fee_receipt_details', { p_receipt: id }));
+  if (!res || typeof res !== 'object') {
+    if (popup && !popup.closed) popup.close();
+    return null;
+  }
+  const merged = { ...res, payer_name: res.payer_name ?? extra.payer_name ?? null };
+  return shareReceiptViaWhatsapp(merged, { ...opts, popup });
 }
 
 // ---------------------------------------------------------------------------

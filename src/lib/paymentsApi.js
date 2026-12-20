@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured, fetchWithTimeout } from './supabaseClient';
 import { PaymentApiError, paymentErrorMessage } from './paymentErrors';
+import { flushOutbound } from './notifyApi';
 
 /**
  * Initiate PayHere checkout for a student fee row.
@@ -122,6 +123,9 @@ export async function receiveStudentPayment({
     p_allocations: allocations && allocations.length ? allocations : null,
   });
   if (error) throw error;
+  if (data && !data.duplicate) {
+    void flushOutbound(20);
+  }
   return data;
 }
 
@@ -142,6 +146,9 @@ export async function editFeeInvoice({
     p_adjustment_reason: adjustmentReason?.trim() || null,
   });
   if (error) throw error;
+  if (data && !data.duplicate) {
+    void flushOutbound(20);
+  }
   return data;
 }
 
@@ -159,6 +166,9 @@ export async function getStudentFeeLedger(studentId) {
   if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
   const { data, error } = await supabase.rpc('get_student_fee_ledger', { p_student: studentId });
   if (error) throw error;
+  if (data && !data.duplicate) {
+    void flushOutbound(20);
+  }
   return data;
 }
 
@@ -173,6 +183,9 @@ export async function updateStudentFeeInline({ feeId, totalDue = null, dueDate =
     p_reason: reason?.trim() || null,
   });
   if (error) throw error;
+  if (data && !data.duplicate) {
+    void flushOutbound(20);
+  }
   return data;
 }
 
@@ -185,5 +198,8 @@ export async function sendFeeReceiptSms({ receiptId, phone = null, message = nul
     p_message: message?.trim() || null,
   });
   if (error) throw error;
+  if (data && !data.duplicate) {
+    void flushOutbound(20);
+  }
   return data;
 }

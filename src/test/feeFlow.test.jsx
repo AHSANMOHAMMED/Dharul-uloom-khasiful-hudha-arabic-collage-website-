@@ -68,16 +68,25 @@ describe('Treasurer split-arrears and post-payment payloads', () => {
       ],
     };
 
-    const wa = buildFeeReceiptWhatsappPayload({ receipt, pdfUrl: 'https://example.com/r.pdf' });
+    const wa = buildFeeReceiptWhatsappPayload({
+      receipt,
+      pdfUrl: 'https://example.com/r.pdf',
+      publicUrl: 'https://example.com/r/tok-abc',
+    });
+    expect(wa).toContain('Kashiful Hudha');
+    expect(wa).toContain('RCP-2026-0001');
     expect(wa).toContain('Ahsan Ali (KH-042)');
     expect(wa).toContain('Ibrahim Ali');
     expect(wa).toContain('January 2026');
     expect(wa).toContain('March 2026');
     expect(wa).toContain('5,000.00');
-    expect(wa).toContain('https://example.com/r.pdf');
+    expect(wa).toContain('Remaining Balance: LKR 9,000.00');
+    expect(wa).toContain('PDF Receipt: https://example.com/r.pdf');
+    expect(wa).toContain('View Receipt: https://example.com/r/tok-abc');
 
     const waUrl = whatsappFeeReceiptUrl('+94771234567', wa);
     expect(waUrl.startsWith('https://wa.me/94771234567?text=')).toBe(true);
+    expect(whatsappFeeReceiptUrl('0771234567', wa).startsWith('https://wa.me/94771234567?text=')).toBe(true);
 
     const sms = buildFeeReceiptSmsPayload({ receipt, pdfUrl: 'https://example.com/r.pdf' });
     expect(sms).toContain('Ahsan Ali (KH-042)');

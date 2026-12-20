@@ -69,12 +69,13 @@ export function smsShareUrl(phone, body) {
 }
 
 /**
- * Build a WhatsApp share message with student, guardian, months, amount, and PDF link.
+ * Build a WhatsApp share message with receipt number, student, branch/org name,
+ * guardian, months, amount, balance, and receipt PDF/view link.
  */
 export function buildFeeReceiptWhatsappPayload({ receipt, orgName, pdfUrl, publicUrl } = {}) {
   if (!receipt) return '';
   const cur = receipt.currency || 'LKR';
-  const org = orgName || receipt.organization?.short_name || receipt.organization?.name_en || 'College';
+  const org = orgName || receipt.organization?.name_en || receipt.organization?.short_name || 'College';
   const studentName = receipt.student?.full_name || 'Student';
   const idx = receipt.student?.index_number ? ` (${receipt.student.index_number})` : '';
   const guardianName =
@@ -105,15 +106,23 @@ export function buildFeeReceiptWhatsappPayload({ receipt, orgName, pdfUrl, publi
     `Student: ${studentName}${idx}`,
     `Guardian: ${guardianName}`,
     `Amount Paid: *${formatAmount(receipt.amount, cur)}*`,
-    receipt.arrears_after != null ? `Remaining Arrears: ${formatAmount(receipt.arrears_after, cur)}` : '',
+    receipt.arrears_after != null ? `Remaining Balance: ${formatAmount(receipt.arrears_after, cur)}` : '',
     'Months:',
     ...monthsLines,
-    link ? `PDF Receipt: ${link}` : '',
+    resolvedPdfUrl ? `PDF Receipt: ${resolvedPdfUrl}` : '',
+    resolvedPublicUrl && resolvedPublicUrl !== link ? `View Receipt: ${resolvedPublicUrl}` : (!resolvedPdfUrl && resolvedPublicUrl ? `View Receipt: ${resolvedPublicUrl}` : ''),
   ].filter(Boolean).join('\n');
 }
 
-export function whatsappFeeReceiptUrl(phone, text) {
+export function normalizeWhatsappDigits(phone) {
   const digits = String(phone || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (/^0\d{9}$/.test(digits)) return `94${digits.slice(1)}`;
+  return digits;
+}
+
+export function whatsappFeeReceiptUrl(phone, text) {
+  const digits = normalizeWhatsappDigits(phone);
   const q = encodeURIComponent(String(text || ''));
   return digits ? `https://wa.me/${digits}?text=${q}` : `https://api.whatsapp.com/send?text=${q}`;
 }
