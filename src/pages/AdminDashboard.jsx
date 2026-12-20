@@ -96,7 +96,7 @@ const ADMIN_TABS = [
   'fees', 'financehub', 'bankrecon', 'accounting', 'cheques', 'expenses', 'donations', 'payroll', 'pettycash', 'shift',
   'hostel', 'inventory', 'welfare', 'certificates', 'documents',
   'reports', 'analytics', 'audit', 'principal_audit',
-  'imports', 'bulk_import', 'org', 'role_features', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
+  'imports', 'bulk_import', 'branches', 'org', 'role_features', 'approvals', 'tutors', 'broadcast', 'content', 'indexes',
 ];
 
 function ErpPane({ children }) {
@@ -468,6 +468,7 @@ const AdminDashboard = () => {
     { id: 'imports', label_en: 'Shamela Import', label_ar: 'استيراد الشاملة', icon: 'upload_file', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'bulk_import', label_en: 'Bulk Import (Students/Staff/Store)', label_ar: 'استيراد جماعي', icon: 'upload_file', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'role_features', label_en: 'Role Features', label_ar: 'صلاحيات الأدوار', icon: 'tune', group: 'Administration', group_ar: 'الإدارة' },
+    { id: 'branches', label_en: 'Branches', label_ar: 'الفروع', icon: 'apartment', group: 'Administration', group_ar: 'الإدارة' },
     { id: 'org', label_en: 'Organization', label_ar: 'المؤسسة', icon: 'corporate_fare', group: 'Administration', group_ar: 'الإدارة' },
   ].filter((t) => {
     const featureKey = PORTAL_TAB_FEATURES[t.id];
@@ -666,7 +667,7 @@ const AdminDashboard = () => {
 
         {/* Full feature panels — replace overview when a tab is selected */}
         {activeTab !== 'overview' && (
-        <div key={tenant?.id || activeTab} className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-[0_2px_8px_-2px_rgba(11,59,46,0.05)] min-h-[480px]">
+        <div key={user?.actingOrgId || tenant?.id || activeTab} className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-[0_2px_8px_-2px_rgba(11,59,46,0.05)] min-h-[480px]">
 
           {activeTab === 'mashoora' && <ErpPane><MashooraPanel /></ErpPane>}
           {activeTab === 'tasks' && <ErpPane><TaskBoard /></ErpPane>}
@@ -696,6 +697,7 @@ const AdminDashboard = () => {
           {activeTab === 'imports' && <ImportJobsPanel />}
           {activeTab === 'bulk_import' && <ErpPane><ImportPanel /></ErpPane>}
           {activeTab === 'role_features' && <RoleFeaturesPanel />}
+          {activeTab === 'branches' && <BranchManagementSection />}
           {activeTab === 'org' && (
             <div className="space-y-6">
               <BranchManagementSection />

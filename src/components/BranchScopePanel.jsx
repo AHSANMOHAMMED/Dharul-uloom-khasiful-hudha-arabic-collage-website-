@@ -31,6 +31,9 @@ export function BranchSwitcherBar({ onSwitched, className = '' }) {
 
   useEffect(() => {
     load();
+    const onBranchChanged = () => load();
+    window.addEventListener('dukh:branch-changed', onBranchChanged);
+    return () => window.removeEventListener('dukh:branch-changed', onBranchChanged);
   }, [load, user?.actingOrgId]);
 
   if (!canSwitch) return null;
@@ -106,6 +109,7 @@ export function BranchManagementSection() {
   const { refreshTenant } = useTenant();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ nameEn: '', nameAr: '', code: '', adminEmail: '', maxStudents: '' });
   const [createdInfo, setCreatedInfo] = useState(null);
@@ -116,11 +120,14 @@ export function BranchManagementSection() {
   const load = useCallback(async () => {
     if (!canManage) return;
     setLoading(true);
+    setLoadError('');
     try {
       const data = await listCollegeBranches();
       setRows(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast.error(err?.message || tx('تعذر تحميل الفروع', 'Could not load branches'));
+      const msg = err?.message || tx('تعذر تحميل الفروع', 'Could not load branches');
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -128,6 +135,9 @@ export function BranchManagementSection() {
 
   useEffect(() => {
     load();
+    const onBranchChanged = () => load();
+    window.addEventListener('dukh:branch-changed', onBranchChanged);
+    return () => window.removeEventListener('dukh:branch-changed', onBranchChanged);
   }, [load, user?.actingOrgId]);
 
   if (!canManage) return null;
@@ -150,11 +160,13 @@ export function BranchManagementSection() {
         code: form.code,
         adminEmail: form.adminEmail,
         maxStudents: form.maxStudents || null,
+        parentId: college?.org_id || null,
       });
       setCreatedInfo(created);
       setForm({ nameEn: '', nameAr: '', code: '', adminEmail: '', maxStudents: '' });
       toast.success(tx('تم إنشاء الفرع بنجاح', 'Branch created'));
-      await load();
+      await Promise.all([load(), refreshTenant(), refreshUser()]);
+      window.dispatchEvent(new CustomEvent('dukh:branch-changed'));
     } catch (err) {
       toast.error(err?.message || tx('تعذر إنشاء الفرع', 'Could not create branch'));
     } finally {
@@ -233,6 +245,15 @@ export function BranchManagementSection() {
               {tx('رمز دعوة مسؤول الفرع:', 'Branch admin invite token:')} {createdInfo.admin_invite_token}
             </div>
           )}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 flex items-center justify-between gap-2">
+          <span>{loadError}</span>
+          <button type="button" onClick={load} className="px-2.5 py-1 rounded-lg bg-white border border-red-200 font-semibold">
+            {tx('إعادة المحاولة', 'Retry')}
+          </button>
         </div>
       )}
 
@@ -354,7 +375,7 @@ export function BranchManagementSection() {
         </form>
       )}
 
-      {!isHomeBranch && college && (
+      {!isHomeBranch && (
         <form onSubmit={handleCreate} className="border-t border-[#E8E1D0] pt-4 space-y-2.5">
           <div className="text-xs font-bold uppercase tracking-wider text-[#0B3B2E]">
             {tx('إنشاء فرع جديد', 'Create New Branch')} ({branches.length})

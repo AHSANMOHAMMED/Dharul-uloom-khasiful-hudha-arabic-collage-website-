@@ -5,12 +5,16 @@ import { profilesMap } from '../../../lib/erp/financeApi';
 import { DateRange, FilterBar } from './shared';
 
 const PAGE = 25;
-const TABLES = [
-  'accounts', 'journal_entries', 'expenses', 'donations', 'student_fees', 'fee_payments', 'fee_invoice_lines',
-  'student_fee_concessions', 'fee_structures', 'staff_salary_profiles', 'payroll_runs', 'staff_advances',
-  'staff_leave_requests', 'payment_transactions', 'tutor_salaries', 'staff_hr', 'profiles', 'organizations',
-  'parent_children', 'org_invitations', 'student_results', 'valid_index_numbers',
+const AUDIT_DOMAINS = [
+  { id: 'all', en: 'All management', ar: 'كل الإدارة', tables: [] },
+  { id: 'org', en: 'Branches & Org', ar: 'الفروع والمؤسسة', tables: ['organizations', 'org_invitations', 'profiles', 'parent_children', 'valid_index_numbers'] },
+  { id: 'finance', en: 'Finance & Payroll', ar: 'المالية والرواتب', tables: ['accounts', 'journal_entries', 'expenses', 'donations', 'student_fees', 'fee_payments', 'fee_invoice_lines', 'student_fee_concessions', 'fee_structures', 'payment_transactions', 'staff_salary_profiles', 'payroll_runs', 'staff_advances', 'tutor_salaries'] },
+  { id: 'academics', en: 'Academics & Admissions', ar: 'الأكاديميات والقبول', tables: ['admissions', 'attendance', 'student_leaves', 'student_results', 'lms_quizzes', 'library_loans'] },
+  { id: 'hr', en: 'Staff & HR', ar: 'الموظفون والموارد', tables: ['staff_hr', 'staff_leave_requests'] },
+  { id: 'campus', en: 'Hostel, Store & Welfare', ar: 'السكن والمخزن والرعاية', tables: ['hostel_rooms', 'hostel_allocations', 'mess_items', 'mess_stock_moves', 'welfare_cases'] },
+  { id: 'governance', en: 'Governance & Tasks', ar: 'الحوكمة والمهام', tables: ['tasks', 'mashoora_decisions', 'break_glass_requests'] },
 ];
+const TABLES = Array.from(new Set(AUDIT_DOMAINS.flatMap((d) => d.tables))).sort();
 const ACTION_TONE = { INSERT: 'green', UPDATE: 'amber', DELETE: 'red' };
 
 const show = (v) => (v === null || v === undefined ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -56,7 +60,7 @@ function Diff({ log }) {
 
 export default function AuditLogPanel() {
   const { t } = useLang();
-  const [filters, setFilters] = useState({ table: '', action: '', from: '', to: '', record: '' });
+  const [filters, setFilters] = useState({ domain: 'all', table: '', action: '', from: '', to: '', record: '' });
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState({});
   const setF = (patch) => {
@@ -65,6 +69,7 @@ export default function AuditLogPanel() {
   };
 
   const [state, reload] = useAsync(async () => {
+    const activeDomain = AUDIT_DOMAINS.find((d) => d.id === filters.domain);
     const rows = await query('audit_logs', (q) => {
       let b = q
         .select('id, table_name, record_id, action, actor_id, actor_role, changed_fields, old_data, new_data, created_at')
@@ -72,6 +77,7 @@ export default function AuditLogPanel() {
         .order('id', { ascending: false })
         .range(page * PAGE, page * PAGE + PAGE);
       if (filters.table) b = b.eq('table_name', filters.table);
+      else if (activeDomain?.tables?.length) b = b.in('table_name', activeDomain.tables);
       if (filters.action) b = b.eq('action', filters.action);
       if (filters.from) b = b.gte('created_at', `${filters.from}T00:00:00`);
       if (filters.to) b = b.lte('created_at', `${filters.to}T23:59:59.999`);
@@ -82,7 +88,7 @@ export default function AuditLogPanel() {
     const list = rows.slice(0, PAGE);
     const people = await profilesMap(list.map((r) => r.actor_id));
     return { list, hasMore, people };
-  }, [filters.table, filters.action, filters.from, filters.to, filters.record, page]);
+  }, [filters.domain, filters.table, filters.action, filters.from, filters.to, filters.record, page]);
 
   const exportPageCsv = () => {
     const { list, people } = state.data || {};
@@ -121,6 +127,25 @@ export default function AuditLogPanel() {
           </>
         }
       >
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {AUDIT_DOMAINS.map((d) => {
+            const active = filters.domain === d.id && !filters.table;
+            return (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setF({ domain: d.id, table: '' })}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-gray-900/60 text-gray-300 border-gray-700 hover:border-emerald-600'
+                }`}
+              >
+                {t(d.en, d.ar)}
+              </button>
+            );
+          })}
+        </div>
         <FilterBar>
           <Field label={t('Table', 'الجدول')}>
             <Select value={filters.table} onChange={(e) => setF({ table: e.target.value })} placeholder={t('All tables', 'كل الجداول')} options={TABLES.map((x) => ({ value: x, label: x }))} />
@@ -145,6 +170,24 @@ export default function AuditLogPanel() {
         <AsyncView state={state}>
           {({ list, hasMore, people }) => (
             <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-xs">
+                <div className="rounded-xl border border-gray-800 bg-gray-900/50 px-3 py-2">
+                  <div className="text-gray-400">{t('Events on page', 'الأحداث بالصفحة')}</div>
+                  <div className="text-base font-bold text-gray-100">{list.length}</div>
+                </div>
+                <div className="rounded-xl border border-gray-800 bg-gray-900/50 px-3 py-2">
+                  <div className="text-gray-400">{t('Inserts', 'إضافات')}</div>
+                  <div className="text-base font-bold text-emerald-400">{list.filter((r) => r.action === 'INSERT').length}</div>
+                </div>
+                <div className="rounded-xl border border-gray-800 bg-gray-900/50 px-3 py-2">
+                  <div className="text-gray-400">{t('Updates', 'تعديلات')}</div>
+                  <div className="text-base font-bold text-amber-400">{list.filter((r) => r.action === 'UPDATE').length}</div>
+                </div>
+                <div className="rounded-xl border border-gray-800 bg-gray-900/50 px-3 py-2">
+                  <div className="text-gray-400">{t('Deletes', 'حذف')}</div>
+                  <div className="text-base font-bold text-red-400">{list.filter((r) => r.action === 'DELETE').length}</div>
+                </div>
+              </div>
               {list.length ? (
                 <div className="overflow-x-auto rounded-xl border border-gray-800">
                   <table className="min-w-full text-sm">
