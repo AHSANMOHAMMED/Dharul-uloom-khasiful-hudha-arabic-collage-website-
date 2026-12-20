@@ -245,3 +245,88 @@ export async function updateCollegeBranch(branchId, { nameEn = null, nameAr = nu
   orgCache.clear();
   return data;
 }
+
+/** Fetch organizations.settings keyed by org ID for branch/college display name and SMS masking. */
+export async function listOrganizationSettings(orgIds = []) {
+  if (!isSupabaseConfigured || !Array.isArray(orgIds) || orgIds.length === 0) return {};
+  const uniqueIds = [...new Set(orgIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return {};
+  const { data, error } = await supabase
+    .from('organizations')
+    .select('id, settings')
+    .in('id', uniqueIds);
+  if (error) throw error;
+  const map = {};
+  for (const row of data ?? []) {
+    map[row.id] = row.settings || {};
+  }
+  return map;
+}
+
+/**
+ * Update an organization's (college or branch) SMS display name (short_name) and
+ * SMS sender mask (sms_sender_id) in organizations.settings.
+ * For non-super-admin college admins editing another branch, temporarily scopes
+ * acting_org_id to the target org so RLS permits the update, then restores it.
+ */
+export async function updateOrganizationSmsSettings(
+  orgId,
+  { shortName, smsSenderId } = {},
+  { currentEffectiveOrgId = null, currentActingOrgId = null, isSuperAdmin = false } = {},
+) {
+  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
+  if (!orgId) throw new Error('Organization ID is required');
+
+  const cleanShortName = shortName !== undefined ? (String(shortName || '').trim() || null) : undefined;
+  const cleanSenderId = smsSenderId !== undefined ? (String(smsSenderId || '').trim().toUpperCase() || null) : undefined;
+  if (cleanSenderId && cleanSenderId.length > 11) {
+    throw new Error('SMS sender ID must be at most 11 characters');
+  }
+
+  const { data: orgRow, error: readErr } = await supabase
+    .from('organizations')
+    .select('id, settings')
+    .eq('id', orgId)
+    .single();
+  if (readErr) throw readErr;
+
+  const nextSettings = { ...(orgRow?.settings || {}) };
+  if (cleanShortName !== undefined) {
+    if (cleanShortName) nextSettings.short_name = cleanShortName;
+    else delete nextSettings.short_name;
+  }
+  if (cleanSenderId !== undefined) {
+    if (cleanSenderId) nextSettings.sms_sender_id = cleanSenderId;
+    else delete nextSettings.sms_sender_id;
+  }
+
+  const needsScopeSwitch = !isSuperAdmin && currentEffectiveOrgId !== orgId;
+  let switched = false;
+  try {
+    if (needsScopeSwitch) {
+      const { error: switchErr } = await supabase.rpc('set_acting_org', { p_org: orgId });
+      if (switchErr) throw switchErr;
+      switched = true;
+    }
+    const { data: updated, error: updateErr } = await supabase
+      .from('organizations')
+      .update({ settings: nextSettings })
+      .eq('id', orgId)
+      .select('id, settings')
+      .maybeSingle();
+    if (updateErr) throw updateErr;
+    if (!updated) {
+      throw new Error('Only a college administrator or super admin can update SMS settings for this branch');
+    }
+    orgCache.clear();
+    return updated;
+  } finally {
+    if (switched) {
+      try {
+        await supabase.rpc('set_acting_org', { p_org: currentActingOrgId || null });
+      } catch {
+        // Ignore restore errors; caller refreshes user/tenant state.
+      }
+    }
+  }
+}

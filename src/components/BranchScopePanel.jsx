@@ -3,7 +3,13 @@ import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import { useTenant } from '../context/TenantContext';
 import { setActingOrg } from '../lib/erp/governanceApi';
-import { createCollegeBranch, listCollegeBranches, updateCollegeBranch } from '../lib/orgApi';
+import {
+  createCollegeBranch,
+  listCollegeBranches,
+  listOrganizationSettings,
+  updateCollegeBranch,
+  updateOrganizationSmsSettings,
+} from '../lib/orgApi';
 import { tx } from '../lib/tx';
 import Icon from './Icon';
 
@@ -111,7 +117,15 @@ export function BranchManagementSection() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ nameEn: '', nameAr: '', code: '', adminEmail: '', maxStudents: '' });
+  const [form, setForm] = useState({
+    nameEn: '',
+    nameAr: '',
+    code: '',
+    adminEmail: '',
+    maxStudents: '',
+    shortName: '',
+    smsSenderId: '',
+  });
   const [createdInfo, setCreatedInfo] = useState(null);
   const [editing, setEditing] = useState(null);
 
@@ -123,7 +137,20 @@ export function BranchManagementSection() {
     setLoadError('');
     try {
       const data = await listCollegeBranches();
-      setRows(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      let settingsByOrg = {};
+      try {
+        settingsByOrg = await listOrganizationSettings(list.map((r) => r.org_id));
+      } catch {
+        settingsByOrg = {};
+      }
+      setRows(
+        list.map((r) => ({
+          ...r,
+          short_name: settingsByOrg[r.org_id]?.short_name || '',
+          sms_sender_id: settingsByOrg[r.org_id]?.sms_sender_id || '',
+        })),
+      );
     } catch (err) {
       const msg = err?.message || tx('تعذر تحميل الفروع', 'Could not load branches');
       setLoadError(msg);
@@ -145,11 +172,17 @@ export function BranchManagementSection() {
   const college = rows.find((r) => !r.parent_org_id);
   const branches = rows.filter((r) => Boolean(r.parent_org_id));
   const isHomeBranch = rows.length === 1 && Boolean(rows[0]?.parent_org_id);
+  const currentEffectiveOrgId = rows.find((r) => r.is_acting)?.org_id || user?.actingOrgId || user?.homeOrgId || null;
 
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!form.nameEn.trim()) {
       toast.error(tx('اسم الفرع مطلوب', 'Branch name is required'));
+      return;
+    }
+    const cleanSender = form.smsSenderId.trim().toUpperCase();
+    if (cleanSender.length > 11) {
+      toast.error(tx('معرّف مرسل SMS يجب ألا يتجاوز 11 حرفًا', 'SMS sender ID must be at most 11 characters'));
       return;
     }
     setBusy(true);
@@ -162,8 +195,32 @@ export function BranchManagementSection() {
         maxStudents: form.maxStudents || null,
         parentId: college?.org_id || null,
       });
+      const cleanShort = form.shortName.trim();
+      const shouldUpdateSettings =
+        Boolean(created?.org_id) && (Boolean(cleanShort) || Boolean(cleanSender) || Boolean(college?.short_name));
+      if (shouldUpdateSettings) {
+        try {
+          await updateOrganizationSmsSettings(
+            created.org_id,
+            {
+              shortName: cleanShort || null,
+              smsSenderId: cleanSender || undefined,
+            },
+            {
+              currentEffectiveOrgId,
+              currentActingOrgId: user?.actingOrgId || null,
+              isSuperAdmin,
+            },
+          );
+        } catch (settingsErr) {
+          toast.warn(
+            settingsErr?.message ||
+              tx('تم إنشاء الفرع، لكن تعذر حفظ إعدادات SMS للفرع', 'Branch created, but could not save branch SMS settings'),
+          );
+        }
+      }
       setCreatedInfo(created);
-      setForm({ nameEn: '', nameAr: '', code: '', adminEmail: '', maxStudents: '' });
+      setForm({ nameEn: '', nameAr: '', code: '', adminEmail: '', maxStudents: '', shortName: '', smsSenderId: '' });
       toast.success(tx('تم إنشاء الفرع بنجاح', 'Branch created'));
       await Promise.all([load(), refreshTenant(), refreshUser()]);
       window.dispatchEvent(new CustomEvent('dukh:branch-changed'));
@@ -193,14 +250,39 @@ export function BranchManagementSection() {
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editing) return;
+    const cleanSender = String(editing.sms_sender_id || '').trim().toUpperCase();
+    if (cleanSender.length > 11) {
+      toast.error(tx('معرّف مرسل SMS يجب ألا يتجاوز 11 حرفًا', 'SMS sender ID must be at most 11 characters'));
+      return;
+    }
     setBusy(true);
     try {
-      await updateCollegeBranch(editing.org_id, {
-        nameEn: editing.name_en,
-        nameAr: editing.name_ar,
-        status: editing.status,
-        maxStudents: editing.max_students ? Number(editing.max_students) : null,
-      });
+      const isEditingBranch = Boolean(editing.parent_org_id);
+      if (isEditingBranch && !isHomeBranch) {
+        await updateCollegeBranch(editing.org_id, {
+          nameEn: editing.name_en,
+          nameAr: editing.name_ar,
+          status: editing.status,
+          maxStudents: editing.max_students ? Number(editing.max_students) : null,
+        });
+      }
+      const smsChanged =
+        String(editing.short_name || '').trim() !== String(editing.orig_short_name || '').trim() ||
+        cleanSender !== String(editing.orig_sms_sender_id || '').trim().toUpperCase();
+      if (smsChanged) {
+        await updateOrganizationSmsSettings(
+          editing.org_id,
+          {
+            shortName: editing.short_name,
+            smsSenderId: cleanSender,
+          },
+          {
+            currentEffectiveOrgId,
+            currentActingOrgId: user?.actingOrgId || null,
+            isSuperAdmin,
+          },
+        );
+      }
       setEditing(null);
       toast.success(tx('تم تحديث بيانات الفرع', 'Branch updated'));
       await load();
@@ -289,36 +371,53 @@ export function BranchManagementSection() {
                         {tx('النطاق النشط', 'Active scope')}
                       </span>
                     )}
+                    {row.short_name && (
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                        {tx('اسم العرض:', 'Display:')} {row.short_name}
+                      </span>
+                    )}
+                    {row.sms_sender_id && (
+                      <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-800">
+                        SMS: {row.sms_sender_id}
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[#4A5E56] mt-0.5">
                     {row.slug} · {Number(row.students || 0)} {tx('طالب', 'students')} · {Number(row.employees || 0)} {tx('موظف', 'staff')}
                     {row.max_students ? ` · ${tx('الحد:', 'cap:')} ${row.max_students}` : ''}
                   </div>
                 </div>
-                {!isHomeBranch && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {!active && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleSwitch(row.org_id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#11694A] text-white text-xs font-semibold hover:bg-[#0B3B2E] disabled:opacity-50"
-                      >
-                        {isBranch ? tx('تبديل للفرع', 'Switch to branch') : tx('نطاق الكلية الرئيسية', 'Main college scope')}
-                      </button>
-                    )}
-                    {isBranch && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setEditing({ ...row, max_students: row.max_students ?? '' })}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#E8E1D0] bg-white text-xs font-semibold text-[#0B3B2E]"
-                      >
-                        {tx('تعديل', 'Edit')}
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isHomeBranch && !active && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSwitch(row.org_id)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#11694A] text-white text-xs font-semibold hover:bg-[#0B3B2E] disabled:opacity-50"
+                    >
+                      {isBranch ? tx('تبديل للفرع', 'Switch to branch') : tx('نطاق الكلية الرئيسية', 'Main college scope')}
+                    </button>
+                  )}
+                  {((isBranch && !isHomeBranch) || isAdmin || isSuperAdmin) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setEditing({
+                          ...row,
+                          max_students: row.max_students ?? '',
+                          short_name: row.short_name || '',
+                          sms_sender_id: row.sms_sender_id || '',
+                          orig_short_name: row.short_name || '',
+                          orig_sms_sender_id: row.sms_sender_id || '',
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E8E1D0] bg-white text-xs font-semibold text-[#0B3B2E]"
+                    >
+                      {isBranch ? tx('تعديل', 'Edit') : tx('تعديل الاسم / SMS', 'Edit SMS / Name')}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -328,41 +427,64 @@ export function BranchManagementSection() {
       {editing && (
         <form onSubmit={handleSaveEdit} className="rounded-xl border border-emerald-200 bg-white p-4 space-y-3">
           <div className="text-xs font-bold text-[#0B3B2E]">
-            {tx('تعديل الفرع:', 'Edit branch:')} {editing.code}
+            {editing.parent_org_id ? tx('تعديل الفرع:', 'Edit branch:') : tx('تعديل إعدادات الكلية:', 'Edit college SMS & display name:')} {editing.code}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <input
-              className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
-              value={editing.name_en}
-              onChange={(e) => setEditing((p) => ({ ...p, name_en: e.target.value }))}
-              placeholder={tx('الاسم (إنجليزي)', 'Branch name (EN)')}
-              required
-            />
-            <input
-              className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
-              dir="rtl"
-              value={editing.name_ar || ''}
-              onChange={(e) => setEditing((p) => ({ ...p, name_ar: e.target.value }))}
-              placeholder={tx('الاسم (عربي)', 'Branch name (AR)')}
-            />
-            <select
-              className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
-              value={editing.status}
-              onChange={(e) => setEditing((p) => ({ ...p, status: e.target.value }))}
-            >
-              <option value="active">{tx('نشط', 'Active')}</option>
-              <option value="trial">{tx('تجريبي', 'Trial')}</option>
-              <option value="suspended">{tx('موقوف', 'Suspended')}</option>
-              <option value="archived">{tx('مؤرشف', 'Archived')}</option>
-            </select>
-            <input
-              type="number"
-              min="1"
-              className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
-              value={editing.max_students}
-              onChange={(e) => setEditing((p) => ({ ...p, max_students: e.target.value }))}
-              placeholder={tx('الحد الأقصى للطلاب', 'Max students')}
-            />
+            {editing.parent_org_id && !isHomeBranch && (
+              <>
+                <input
+                  className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
+                  value={editing.name_en}
+                  onChange={(e) => setEditing((p) => ({ ...p, name_en: e.target.value }))}
+                  placeholder={tx('الاسم (إنجليزي)', 'Branch name (EN)')}
+                  required
+                />
+                <input
+                  className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
+                  dir="rtl"
+                  value={editing.name_ar || ''}
+                  onChange={(e) => setEditing((p) => ({ ...p, name_ar: e.target.value }))}
+                  placeholder={tx('الاسم (عربي)', 'Branch name (AR)')}
+                />
+                <select
+                  className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
+                  value={editing.status}
+                  onChange={(e) => setEditing((p) => ({ ...p, status: e.target.value }))}
+                >
+                  <option value="active">{tx('نشط', 'Active')}</option>
+                  <option value="trial">{tx('تجريبي', 'Trial')}</option>
+                  <option value="suspended">{tx('موقوف', 'Suspended')}</option>
+                  <option value="archived">{tx('مؤرشف', 'Archived')}</option>
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  className="border border-[#E8E1D0] rounded-lg p-2 text-xs"
+                  value={editing.max_students}
+                  onChange={(e) => setEditing((p) => ({ ...p, max_students: e.target.value }))}
+                  placeholder={tx('الحد الأقصى للطلاب', 'Max students')}
+                />
+              </>
+            )}
+            <label className="text-[11px] text-[#4A5E56] space-y-1">
+              <span>{tx('الاسم المختصر للرسائل والإيصالات', 'Short / SMS Display Name')}</span>
+              <input
+                className="w-full border border-[#E8E1D0] rounded-lg p-2 text-xs text-[#0B3B2E]"
+                value={editing.short_name || ''}
+                onChange={(e) => setEditing((p) => ({ ...p, short_name: e.target.value }))}
+                placeholder={tx('مثال: فرع البنات', 'e.g. KH Ladies')}
+              />
+            </label>
+            <label className="text-[11px] text-[#4A5E56] space-y-1">
+              <span>{tx('معرّف مرسل SMS (قناع، حد 11 حرفًا)', 'SMS Sender ID / Mask (max 11 chars)')}</span>
+              <input
+                className="w-full border border-[#E8E1D0] rounded-lg p-2 text-xs font-mono uppercase text-[#0B3B2E]"
+                maxLength={11}
+                value={editing.sms_sender_id || ''}
+                onChange={(e) => setEditing((p) => ({ ...p, sms_sender_id: e.target.value.toUpperCase() }))}
+                placeholder={tx('مثال: KHLADIES', 'e.g. KHLADIES')}
+              />
+            </label>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="px-3 py-1.5 rounded-lg border text-xs">
@@ -416,6 +538,19 @@ export function BranchManagementSection() {
               value={form.maxStudents}
               onChange={(e) => setForm((f) => ({ ...f, maxStudents: e.target.value }))}
               placeholder={tx('الحد الأقصى للطلاب (اختياري)', 'Max students (optional)')}
+            />
+            <input
+              className="bg-white border border-[#E8E1D0] rounded-xl p-2 text-xs"
+              value={form.shortName}
+              onChange={(e) => setForm((f) => ({ ...f, shortName: e.target.value }))}
+              placeholder={tx('الاسم المختصر للرسائل (اختياري)', 'Short / SMS Display Name (optional)')}
+            />
+            <input
+              className="bg-white border border-[#E8E1D0] rounded-xl p-2 text-xs uppercase font-mono"
+              maxLength={11}
+              value={form.smsSenderId}
+              onChange={(e) => setForm((f) => ({ ...f, smsSenderId: e.target.value.toUpperCase() }))}
+              placeholder={tx('معرّف مرسل SMS (حد 11 حرفًا)', 'SMS Sender ID / Mask (max 11 chars)')}
             />
             <button
               type="submit"
