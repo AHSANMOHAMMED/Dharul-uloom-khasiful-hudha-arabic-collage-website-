@@ -1,12 +1,17 @@
 import { View, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius, space } from '../lib/theme';
+import { radius, space, useTheme } from '../lib/theme';
 import { useI18n } from '../lib/i18n';
 import Txt from './Txt';
 
 export default function ListItem({ title, subtitle, meta, right, icon, iconColor, onPress, unread, children }) {
   const { row, chevron } = useI18n();
-  const base = [styles.item, unread && styles.unread];
+  const { colors } = useTheme();
+  const base = [
+    styles.item,
+    { backgroundColor: colors.card, borderColor: colors.border },
+    unread && { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  ];
   const Wrapper = onPress ? Pressable : View;
   const wrapperProps = onPress
     ? { onPress, style: ({ pressed }) => [...base, pressed && styles.pressed] }
@@ -34,14 +39,11 @@ export default function ListItem({ title, subtitle, meta, right, icon, iconColor
 
 const styles = StyleSheet.create({
   item: {
-    backgroundColor: colors.card,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
     padding: space.md,
     gap: space.sm,
   },
-  unread: { borderColor: colors.primary, backgroundColor: '#f0fdf4' },
   row: { alignItems: 'center', gap: space.md },
   icon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 2 },

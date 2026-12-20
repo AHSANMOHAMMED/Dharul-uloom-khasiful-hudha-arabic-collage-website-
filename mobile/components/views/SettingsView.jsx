@@ -7,7 +7,7 @@ import { useAuth } from '../../lib/auth';
 import { useI18n } from '../../lib/i18n';
 import { accountLabelKey, staffRoles } from '../../lib/roles';
 import { WEB_URL } from '../../lib/supabase';
-import { colors } from '../../lib/theme';
+import { useTheme } from '../../lib/theme';
 import { supabase } from '../../lib/supabase';
 import { registerForPush } from '../../lib/push';
 import { useAppLock, biometricSupport } from '../../lib/appLock';
@@ -15,6 +15,7 @@ import { Screen, Card, Txt, Button, Chips, KeyValue, SectionHeader, ListItem, Pr
 
 export default function SettingsView({ links = [] }) {
   const { t, lang, setLang } = useI18n();
+  const { colors, themeName, setTheme } = useTheme();
   const { profile, user, signOut, aal } = useAuth();
   const lock = useAppLock();
   const [bio, setBio] = useState({ available: false, enrolled: false });
@@ -211,9 +212,22 @@ export default function SettingsView({ links = [] }) {
         />
       </Card>
 
+      <SectionHeader title={lang === 'ar' ? 'المظهر' : lang === 'ta' ? 'தீம்' : 'Theme'} />
+      <Card>
+        <Chips
+          options={[
+            { value: 'light', label: lang === 'ar' ? 'فاتح' : lang === 'ta' ? 'வெளிச்சம்' : 'Light' },
+            { value: 'sepia', label: lang === 'ar' ? 'بني فاتح' : lang === 'ta' ? 'செபியா' : 'Sepia' },
+            { value: 'dark', label: lang === 'ar' ? 'داكن' : lang === 'ta' ? 'இருள்' : 'Dark' },
+          ]}
+          value={themeName}
+          onChange={setTheme}
+        />
+      </Card>
+
       <Button title={t('common.openWeb')} variant="outline" icon="globe-outline" onPress={() => WebBrowser.openBrowserAsync(WEB_URL)} />
       <Button title={t('auth.signOut')} variant="muted" icon="log-out-outline" onPress={onSignOut} />
-      <Txt variant="small" center>{t('settings.version', { v: Constants.expoConfig?.version || '1.0.0' })}</Txt>
+      <Txt variant="small" center>{t('settings.version', { v: Constants.expoConfig?.version || '1.0.1' })}</Txt>
     </Screen>
   );
 }

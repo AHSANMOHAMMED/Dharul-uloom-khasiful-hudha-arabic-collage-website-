@@ -25,13 +25,13 @@ module.exports = ({ config }) => ({
   ...config,
   android: {
     ...appJson.expo.android,
-    versionCode: 1,
+    versionCode: 2,
   },
   extra: {
     ...(appJson.expo.extra || {}),
     supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL || '',
     supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '',
-    webUrl: process.env.EXPO_PUBLIC_WEB_URL || 'https://kashifulhudha.lk',
+    webUrl: process.env.EXPO_PUBLIC_WEB_URL || 'https://dharul-uloom-khasiful-hudha.vercel.app',
     r2PublicUrl: process.env.EXPO_PUBLIC_R2_PUBLIC_URL || '',
     eas: {
       ...(appJson.expo.extra?.eas || {}),

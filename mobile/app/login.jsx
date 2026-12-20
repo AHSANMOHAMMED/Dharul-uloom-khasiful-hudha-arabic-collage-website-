@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useAuth } from '../lib/auth';
-import { Image, View, StyleSheet, Alert, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
+import { Image, View, StyleSheet, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import { supabase, isConfigured, WEB_URL } from '../lib/supabase';
 import { useI18n } from '../lib/i18n';
@@ -13,6 +14,8 @@ export default function Login() {
   const { t, toggleLang } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
   const [code, setCode] = useState('');
   const { session, mfaPending, refreshAal, signOut } = useAuth();
@@ -48,25 +51,40 @@ export default function Login() {
   };
 
   const onSubmit = async () => {
-    if (!isConfigured || !supabase) return Alert.alert(t('common.error'), t('common.notConfigured'));
-    if (!email.trim() || !password) return Alert.alert(t('common.error'), t('common.required'));
-    setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (error) {
-      setLoading(false);
-      return Alert.alert(t('auth.failed'), error.message);
+    setAuthError('');
+    if (!isConfigured || !supabase) {
+      setAuthError(t('common.notConfigured'));
+      return Alert.alert(t('common.error'), t('common.notConfigured'));
     }
-    // Accounts with two-step verification must enter a code before the session is privileged.
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    setLoading(false);
-    setPassword('');
-    if (aal?.nextLevel === 'aal2' && aal?.currentLevel !== 'aal2') setNeedsCode(true);
-    else router.replace('/');
+    if (!email.trim() || !password) {
+      setAuthError(t('common.required'));
+      return Alert.alert(t('common.error'), t('common.required'));
+    }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) {
+        setAuthError(error.message);
+        return Alert.alert(t('auth.failed'), error.message);
+      }
+      // Accounts with two-step verification must enter a code before the session is privileged.
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      setPassword('');
+      if (aal?.nextLevel === 'aal2' && aal?.currentLevel !== 'aal2') setNeedsCode(true);
+      else router.replace('/');
+    } catch (e) {
+      const msg = e?.message || t('auth.failed');
+      setAuthError(msg);
+      Alert.alert(t('auth.failed'), msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.top}>
           <Pressable onPress={toggleLang} style={styles.lang} hitSlop={8}>
             <Txt style={styles.langText}>{t('lang.toggle')}</Txt>
@@ -108,13 +126,27 @@ export default function Login() {
         <Card style={styles.card}>
           <Txt variant="title">{t('auth.welcome')}</Txt>
           {!isConfigured ? <ErrorBanner message={t('common.notConfigured')} /> : null}
+          {authError ? <ErrorBanner message={authError} /> : null}
           <Field label={t('auth.email')} autoCapitalize="none" keyboardType="email-address" autoComplete="email" value={email} onChangeText={setEmail} />
-          <Field label={t('auth.password')} secureTextEntry autoComplete="password" value={password} onChangeText={setPassword} onSubmitEditing={onSubmit} />
+          <Field
+            label={t('auth.password')}
+            secureTextEntry={!showPassword}
+            autoComplete="password"
+            value={password}
+            onChangeText={setPassword}
+            onSubmitEditing={onSubmit}
+            right={
+              <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8} accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
+                <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+              </Pressable>
+            }
+          />
           <Button title={loading ? t('auth.signingIn') : t('auth.signIn')} loading={loading} onPress={onSubmit} />
           <Button variant="ghost" title={t('auth.forgot')} onPress={() => WebBrowser.openBrowserAsync(`${WEB_URL}/forgot-password`)} />
           <Button variant="ghost" title={t('auth.noAccount')} onPress={() => WebBrowser.openBrowserAsync(`${WEB_URL}/register`)} />
         </Card>
         )}
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -122,7 +154,8 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primaryDark },
-  flex: { flex: 1, justifyContent: 'center' },
+  flex: { flex: 1 },
+  scroll: { flexGrow: 1, justifyContent: 'center', paddingVertical: 24 },
   top: { alignItems: 'center', paddingHorizontal: 24, paddingBottom: 24, gap: 6 },
   lang: { position: 'absolute', top: 0, right: 16, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.gold },
   langText: { color: colors.gold, fontWeight: '700' },

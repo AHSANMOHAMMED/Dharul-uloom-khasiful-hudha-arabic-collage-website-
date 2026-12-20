@@ -1,21 +1,32 @@
 import { View, TextInput, StyleSheet } from 'react-native';
-import { colors, radius } from '../lib/theme';
+import { radius, useTheme } from '../lib/theme';
 import { useI18n } from '../lib/i18n';
 import Txt from './Txt';
 
-export default function Field({ label, hint, multiline, style, inputStyle, ...props }) {
+export default function Field({ label, hint, multiline, style, inputStyle, right, ...props }) {
   const { textAlign } = useI18n();
+  const { colors } = useTheme();
   return (
     <View style={[styles.wrap, style]}>
       {label ? <Txt variant="label">{label}</Txt> : null}
-      <TextInput
-        accessibilityLabel={props.accessibilityLabel || label || props.placeholder}
-        placeholderTextColor="#94a3b8"
-        style={[styles.input, textAlign, multiline && styles.multi, inputStyle]}
-        multiline={multiline}
-        textAlignVertical={multiline ? 'top' : 'center'}
-        {...props}
-      />
+      <View style={styles.inputWrap}>
+        <TextInput
+          accessibilityLabel={props.accessibilityLabel || label || props.placeholder}
+          placeholderTextColor="#94a3b8"
+          style={[
+            styles.input,
+            { backgroundColor: colors.card, borderColor: colors.border, color: colors.text },
+            textAlign,
+            multiline && styles.multi,
+            right && { paddingRight: 42 },
+            inputStyle,
+          ]}
+          multiline={multiline}
+          textAlignVertical={multiline ? 'top' : 'center'}
+          {...props}
+        />
+        {right ? <View style={styles.rightSlot}>{right}</View> : null}
+      </View>
       {hint ? <Txt variant="small">{hint}</Txt> : null}
     </View>
   );
@@ -23,15 +34,14 @@ export default function Field({ label, hint, multiline, style, inputStyle, ...pr
 
 const styles = StyleSheet.create({
   wrap: { gap: 6 },
+  inputWrap: { position: 'relative', justifyContent: 'center' },
   input: {
-    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 11,
     fontSize: 15,
-    color: colors.text,
   },
+  rightSlot: { position: 'absolute', right: 10 },
   multi: { minHeight: 110 },
 });

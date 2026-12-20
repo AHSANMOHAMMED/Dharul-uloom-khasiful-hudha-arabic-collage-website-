@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { I18nProvider, useI18n } from '../lib/i18n';
 import { AuthProvider, useAuth } from '../lib/auth';
-import { colors } from '../lib/theme';
+import { ThemeProvider, useTheme } from '../lib/theme';
 import { handleInitialPush, listenForPushTaps, registerForPush, setPushCaps } from '../lib/push';
 import { LiveProvider } from '../lib/live';
 import LiveToast from '../components/LiveToast';
@@ -51,6 +51,7 @@ function AuthGate() {
 
 function RootStack() {
   const { t, ready } = useI18n();
+  const { colors } = useTheme();
   if (!ready) return null;
   const header = {
     headerStyle: { backgroundColor: colors.primaryDark },
@@ -151,15 +152,17 @@ function LockedApp({ children }) {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <I18nProvider>
-        <AuthProvider>
-          <LockedApp>
-            <LiveProvider>
-              <RootStack />
-            </LiveProvider>
-          </LockedApp>
-        </AuthProvider>
-      </I18nProvider>
+      <ThemeProvider>
+        <I18nProvider>
+          <AuthProvider>
+            <LockedApp>
+              <LiveProvider>
+                <RootStack />
+              </LiveProvider>
+            </LockedApp>
+          </AuthProvider>
+        </I18nProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
