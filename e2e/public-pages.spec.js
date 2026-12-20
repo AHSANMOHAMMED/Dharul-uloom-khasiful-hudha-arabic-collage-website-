@@ -22,24 +22,28 @@ test.describe('Public Pages & Navigation', () => {
 
   test('Public pages load successfully without crash', async ({ page }) => {
     const routes = [
-      { path: '/about', heading: /About|من نحن|عن الكلية/i },
-      { path: '/courses', heading: /Courses|المساقات|الدورات/i },
-      { path: '/curriculum', heading: /Curriculum|المنهج/i },
-      { path: '/faculty', heading: /Faculty|هيئة التدريس|الأساتذة/i },
-      { path: '/library', heading: /Library|المكتبة/i },
-      { path: '/gallery', heading: /Gallery|معرض|الصور/i },
-      { path: '/news', heading: /News|الأخبار/i },
-      { path: '/admissions', heading: /Admissions|القبول/i },
-      { path: '/contact', heading: /Contact|اتصل بنا/i },
+      { path: '/about', heading: /Rooted in Tradition|أصالة التلقي/i },
+      { path: '/courses', heading: /Courses & Scholarly Programs|المسارات التعليمية/i },
+      { path: '/curriculum', heading: /Staged Scholastic Curriculum|مراحل المنهج الدراسي/i },
+      { path: '/faculty', heading: /Distinguished Faculty & Mentors|العلماء والأساتذة/i },
+      { path: '/gallery', heading: /Campus Life & Scholarly Assemblies|مشاهد من الحياة/i },
+      { path: '/news', heading: /Institutional News & Academic Bulletins|أخبار الكلية/i },
+      { path: '/admissions', heading: /Admission Application Form|Admissions are closed|طلب الالتحاق|القبول مغلق/i },
+      { path: '/contact', heading: /Contact Administration & Campus Directory|تواصل مع إدارة الكلية/i },
     ];
 
     for (const route of routes) {
       await page.goto(route.path);
-      await expect(page.locator('body')).toBeVisible();
-      // Ensure no 500 error or blank page
-      const content = await page.textContent('body');
-      expect(content.length).toBeGreaterThan(100);
+      await expect(
+        page.locator('#main-content').getByRole('heading', { level: 1, name: route.heading }),
+      ).toBeVisible();
     }
+  });
+
+  test('Digital library redirects unauthenticated visitors to sign-in', async ({ page }) => {
+    await page.goto('/library');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.locator('#main-content').getByRole('heading', { level: 1 })).toBeVisible();
   });
 
   test('Language switcher toggles direction between RTL and LTR', async ({ page }) => {

@@ -60,7 +60,7 @@ Statuses: `Already implemented` · `Partial` · `Missing` · `Needs institutiona
 
 ### Logic MVP (`0054`–`0066`) + hardening (`0067`–`0073`)
 
-See prior register history for the `0054`–`0073` sprint. The authoritative migration chain must be applied through the latest checked-in migration (currently `0085`).
+See prior register history for the `0054`–`0073` sprint. The authoritative migration chain must be applied through the latest checked-in migration (currently `0102`).
 
 ### P0/P1 logic sprint (`0074`)
 

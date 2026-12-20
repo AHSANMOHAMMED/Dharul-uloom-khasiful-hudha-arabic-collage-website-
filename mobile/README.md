@@ -1,12 +1,12 @@
 # Kashiful Hudha mobile (Expo)
 
-Multi-role mobile portal for Dharul Uloom Kashiful Hudha. Built with Expo SDK 52, Expo Router v4 and React Native 0.76. It uses the same Supabase Auth, RLS and RPCs as the web SPA, so the database decides what each user can see or change. The app never sends `org_id`; the database fills it in.
+Multi-role mobile portal for Dharul Uloom Kashiful Hudha. Built with Expo SDK 58, Expo Router v58 and React Native 0.88. It uses the same Supabase Auth, RLS and RPCs as the web SPA, so the database decides what each user can see or change. The app never sends `org_id`; the database fills it in.
 
 ## Setup
 
 ```bash
 cd mobile
-npm install
+npm ci
 cat > .env <<'EOF'
 EXPO_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key>
@@ -27,15 +27,15 @@ The session is stored in `expo-secure-store`. The language choice is stored ther
 ## Build with EAS
 
 ```bash
-npm i -g eas-cli
-eas login
-eas init                      # writes the real projectId into app.json (extra.eas.projectId)
-eas secret:create --name EXPO_PUBLIC_SUPABASE_URL --value https://<project>.supabase.co
-eas secret:create --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value <anon key>
-eas build -p android --profile preview      # installable APK
-eas build -p android --profile production   # AAB for Play Store
-eas build -p ios --profile production
+npx eas-cli@latest login
+npx eas-cli@latest build -p android --profile preview
+npx eas-cli@latest build -p android --profile production
+npx eas-cli@latest build -p ios --profile production
 ```
+
+Confirm the existing `extra.eas.projectId` in `app.json` belongs to the intended
+Expo project before building. Use [the Go-live guide](../docs/GO_LIVE.md) for
+current EAS credentials, environment-variable setup, and deployment guidance.
 
 Profiles are in `eas.json`. App ids: Android `lk.kashifulhudha.portal`, iOS `lk.kashifulhudha.portal`.
 

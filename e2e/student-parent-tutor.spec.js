@@ -18,7 +18,7 @@ test.describe('Student, Tutor, Parent Portals', () => {
     await page.locator('input[type="password"]').fill('DemoStudent@2026');
     await page.locator('button[type="submit"]').click();
 
-    await page.waitForURL('**/dashboard', { timeout: 15000 });
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
     // Public marketing links must not be visible
     const header = page.locator('header');
@@ -44,7 +44,7 @@ test.describe('Student, Tutor, Parent Portals', () => {
     await page.locator('input[type="password"]').fill('DemoTutor@2026');
     await page.locator('button[type="submit"]').click();
 
-    await page.waitForURL('**/dashboard', { timeout: 15000 });
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
     const header = page.locator('header');
     await expect(header.getByRole('link', { name: /^About$|^من نحن$/i })).not.toBeVisible();
@@ -69,7 +69,7 @@ test.describe('Student, Tutor, Parent Portals', () => {
     await page.locator('input[type="password"]').fill('DemoParent@2026');
     await page.locator('button[type="submit"]').click();
 
-    await page.waitForURL('**/dashboard', { timeout: 15000 });
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
     const header = page.locator('header');
     await expect(header.getByRole('link', { name: /^About$|^من نحن$/i })).not.toBeVisible();

@@ -52,12 +52,16 @@ test.describe('Responsive Layouts, Mobile Drawers & Arabic RTL', () => {
     await page.locator('input[type="password"]').fill('DemoSuperAdmin@2026');
     await page.locator('button[type="submit"]').click();
 
-    await page.waitForURL('**/admin', { timeout: 15000 });
+    await expect(page).toHaveURL(/\/admin/);
 
     // Header and top bar must render without horizontal layout blowout
     const header = page.locator('header');
     await expect(header).toBeVisible();
-    await expect(header.locator('span.rounded-full', { hasText: /Admin/i })).toBeVisible();
+    const overflow = await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(overflow.width).toBeLessThanOrEqual(overflow.viewport);
 
     // Verify KPI cards wrap properly into 2 columns on mobile
     const kpiCards = page.locator('.grid-cols-2');

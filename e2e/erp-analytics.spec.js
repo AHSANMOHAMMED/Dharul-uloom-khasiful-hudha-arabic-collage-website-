@@ -24,7 +24,7 @@ test.describe('ERP and analytics role-aware interface', () => {
       if (request.url().includes('/rest/v1/rpc/')) rpcCalls.push(request.url());
     });
     await signInAdmin(page);
-    await page.getByRole('button', { name: /Analytics|التحليلات/i }).click();
+    await page.getByRole('button', { name: /^(Analytics|التحليلات)$/i }).click();
 
     await expect(page.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /6 months|6 أشهر/i })).toBeVisible();

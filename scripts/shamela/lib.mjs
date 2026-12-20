@@ -77,7 +77,6 @@ export async function withRetry(fn, { retries = 4, baseDelay = 1000, label = 'op
       if (isNonRetryableDbError(err)) throw err;
       if (attempt === retries) break;
       const delay = baseDelay * 2 ** attempt;
-      // eslint-disable-next-line no-console
       console.warn(`  ↻ ${label} failed (attempt ${attempt + 1}/${retries + 1}): ${err.message}; retrying in ${delay}ms`);
       await sleep(delay);
     }

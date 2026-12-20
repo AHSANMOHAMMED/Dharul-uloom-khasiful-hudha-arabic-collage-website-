@@ -28,6 +28,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
       - name: Run ESLint
         run: npm run lint
 
@@ -36,6 +39,11 @@ jobs:
 
       - name: Run frontend tests
         run: npm test --silent
+        env:
+          CI: true
+
+      - name: Run browser end-to-end tests
+        run: npm run test:e2e
         env:
           CI: true
 
@@ -51,7 +59,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - name: Production dependency vulnerability audit
-        run: npm audit --omit=dev --audit-level=critical
+        run: npm audit --omit=dev --audit-level=high
       - name: Scan Git history for leaked secrets
         uses: gitleaks/gitleaks-action@v3
         env:
@@ -104,6 +112,7 @@ jobs:
         run: |
           npx expo config --type public > /dev/null
           npx --yes expo-doctor || true
+          npm audit --omit=dev --audit-level=high
         working-directory: mobile
 
       - name: Export Android bundle

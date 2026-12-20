@@ -42,19 +42,18 @@ npm run deploy:functions
 # EAS project registration and mobile credentials
 cd mobile
 npx eas-cli@latest login
-npx eas-cli@latest init
-# Copy the generated projectId into mobile/app.json.
-npx eas-cli@latest secret:create --scope project --name SUPABASE_URL --value "$VITE_SUPABASE_URL"
-npx eas-cli@latest secret:create --scope project --name SUPABASE_ANON_KEY --value "$VITE_SUPABASE_ANON_KEY"
+# Confirm the existing projectId in mobile/app.json belongs to this EAS project.
+npx eas-cli@latest secret:create --scope project --name EXPO_PUBLIC_SUPABASE_URL --value "$VITE_SUPABASE_URL"
+npx eas-cli@latest secret:create --scope project --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "$VITE_SUPABASE_ANON_KEY"
 # Requires `eas login` (or EXPO_TOKEN). Preview APK includes Super Admin /platform
 # control plane sections and staff Finance Hub (/finance-hub).
 npx eas-cli@latest build --profile preview --platform android
 npx eas-cli@latest build --profile production --platform android
 ```
 
-`mobile/app.json` intentionally retains a visible EAS project-ID placeholder until
-`eas init` is run by the owner of the EAS account. A generated or guessed ID would
-make builds point at the wrong project.
+`mobile/app.json` already contains an EAS project ID. The EAS account owner must
+confirm it belongs to the intended project before building. Do not replace it
+without verifying ownership, because a mismatched ID can target another project.
 
 ## 1. Supabase
 
@@ -68,7 +67,7 @@ supabase link --project-ref YOUR_PROJECT_REF
 # 0. Back up production first (Dashboard → Database → Backups) and run the
 #    full suite locally: npm run test:db   (must print "DB TESTS PASSED")
 
-# Apply all migrations through the latest checked-in migration (currently 0085+). 0015–0022 must be applied
+# Apply all migrations through the latest checked-in migration (currently 0102+). 0015–0022 must be applied
 # in one go and the edge functions below deployed IMMEDIATELY after: 0018 makes
 # student_fees paid_amount ledger-controlled, so the OLD payhere-notify would fail.
 # NOTE: the stray 20240730000000 file is now a no-op; if the CLI complains that
@@ -111,7 +110,7 @@ dictionary (cached, marked "unverified" until a librarian verifies them). Import
 word list with `node scripts/library/importDictionary.mjs words.csv` (do not copy al-Munjid or other
 copyrighted dictionaries without permission).
 
-**Realtime.** Migration 0021 adds the portal tables to the `supabase_realtime` publication (live updates in the app). Mobile: run `eas init` once so push tokens work.
+**Realtime.** Migration 0021 adds the portal tables to the `supabase_realtime` publication (live updates in the app). Mobile push tokens require the configured EAS project ID to belong to the intended project.
 
 SaaS hosting: either one Vercel project per college (`VITE_ORG_SLUG`), or one project for all with
 `VITE_PLATFORM_DOMAIN=yourplatform.lk` + wildcard DNS (`*.yourplatform.lk`) and/or each college's
@@ -204,7 +203,7 @@ npm run setup:production-demo
 | Full Shamela | SHAMELA_API_KEY |
 | PayHere live | Merchant ID/secret |
 | Store publish | Apple/Google accounts |
-| Mobile production build | Run `eas init` and replace the placeholder project ID in `mobile/app.json` |
+| Mobile production build | Verify the existing `mobile/app.json` EAS project ID is linked to the intended EAS account |
 
 ## Production safety gates
 

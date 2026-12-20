@@ -78,7 +78,7 @@ export default function MarkAttendance() {
       load();
       const r = await flushAttendanceDrafts();
       setPendingDrafts(r.remaining || 0);
-    } catch (e) {
+    } catch {
       // Network / RLS failure → queue offline drafts for later flush.
       await Promise.all(
         rows.map((row) =>

@@ -43,7 +43,6 @@ Nurturing faith and knowledge through quality Islamic education, serving as a fo
 - **Routing**: React Router
 - **Internationalization**: react-i18next (English / Arabic / Tamil)
 - **Forms**: React Hook Form
-- **Animations**: Framer Motion
 - **SEO**: React Helmet
 
 ### Backend (data & auth) — canonical
@@ -53,7 +52,7 @@ Nurturing faith and knowledge through quality Islamic education, serving as a fo
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22+
 - Supabase project ([supabase.com](https://supabase.com))
 - npm or yarn
 
@@ -63,7 +62,7 @@ Nurturing faith and knowledge through quality Islamic education, serving as a fo
 cp .env.example .env
 # Set VITE_SUPABASE_URL (https://YOUR_REF.supabase.co) and VITE_SUPABASE_ANON_KEY
 
-npm install
+npm ci
 npm run dev
 ```
 
@@ -149,7 +148,9 @@ vercel --prod
 ```
 
 ### Backend
-Deploy to Render or Heroku with MongoDB Atlas connection.
+The production backend is Supabase. Follow [docs/GO_LIVE.md](docs/GO_LIVE.md) for
+Supabase migrations, Edge Functions, Vercel, and optional EAS deployment. The
+archived Express/Mongoose backend is not deployed.
 
 ## Contributing
 This is a private project for Dharul Uloom Kashiful Hudha Arabic College. For inquiries, please contact the college administration.

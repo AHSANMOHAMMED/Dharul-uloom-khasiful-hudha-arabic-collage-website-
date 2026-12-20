@@ -27,7 +27,7 @@ test.describe('Authentication & Role-Based Dashboard Isolation', () => {
     await page.locator('button[type="submit"]').click();
 
     // Must redirect to /admin
-    await page.waitForURL('**/admin', { timeout: 15000 });
+    await expect(page).toHaveURL(/\/admin/, { timeout: 15000 });
 
     // 1. Public marketing Navbar links (Home, About, Courses) must NOT exist in the header
     const header = page.locator('header');
@@ -49,14 +49,14 @@ test.describe('Authentication & Role-Based Dashboard Isolation', () => {
     await expect(watermark).toBeAttached();
 
     // 5. Test tab switching: CRM Pipeline, Staff HR, Signups
-    await page.getByRole('button', { name: /CRM Pipeline|مسار القبول/i }).click();
-    await page.getByRole('button', { name: /Staff HR|الموارد البشرية/i }).click();
-    await page.getByRole('button', { name: /Signups|الموافقات/i }).click();
+    await page.getByRole('button', { name: /^(CRM Pipeline|مسار القبول)$/i }).click();
+    await page.getByRole('button', { name: /^(Staff HR|الموارد البشرية)$/i }).click();
+    await page.getByRole('button', { name: /^(Signups|الموافقات)$/i }).click();
 
     // 6. Test Logout
-    const logoutBtn = page.locator('header button[title="Sign out"]');
+    const logoutBtn = page.getByRole('button', { name: /Sign out|تسجيل الخروج/i }).first();
     await expect(logoutBtn).toBeVisible();
-    await logoutBtn.click({ force: true });
+    await logoutBtn.click();
   });
 
   test('Librarian Login directs to Maktabah Admin and hides public Navbar', async ({ page }) => {
@@ -75,7 +75,7 @@ test.describe('Authentication & Role-Based Dashboard Isolation', () => {
     await page.locator('input[type="password"]').fill('DemoLibrarian@2026');
     await page.locator('button[type="submit"]').click();
 
-    await page.waitForURL('**/library-admin', { timeout: 15000 });
+    await expect(page).toHaveURL(/\/library-admin/, { timeout: 15000 });
 
     // Public marketing links must not be visible
     const header = page.locator('header');
